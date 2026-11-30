@@ -569,5 +569,44 @@
         "url": "https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-RECOVERY-CONTROL"
       }
     ]
+  },
+  {
+    "id": "cluster-pipeline",
+    "title": "Кластер на работе — как продолжить загрузку после сбоя",
+    "terms": [
+      "Теория БД",
+      "failover",
+      "orders-write",
+      "прокси",
+      "переподключение",
+      "партия загрузки",
+      "batch_id",
+      "loaded_batches",
+      "EXISTS"
+    ],
+    "takeaway": "Переподключение возвращает доступ к базе. Отметка о партии показывает, сохранилась ли загрузка на новом основном сервере.",
+    "summary": [
+      "После сбоя A кластер назначает B основным, а прокси направляет новые подключения на B.",
+      "Пайплайн закрывает старое соединение с A и подключается заново по тому же адресу orders-write.",
+      "Партия — группа записей, загружаемых вместе. Её отметку сохраняют в одной транзакции с данными."
+    ],
+    "example": "Партия № 27 включает заказы 314, 315 и 316. Пайплайн потерял ответ на COMMIT. Если на B есть отметка № 27, данные этой загрузки уже там и повтор пропускают.",
+    "diagram": "Сбой A → B принимает записи → новое подключение через orders-write → проверка отметки на B",
+    "question": "Прокси уже направляет новые подключения на B, но пайплайн держит старое соединение с A. Что нужно сделать перед проверкой партии?",
+    "hint": "Прокси выбирает сервер в момент нового подключения.",
+    "answer": "Закрыть старое соединение и открыть новое через тот же адрес orders-write. После этого проверить наличие отметки на B.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "example": "-- Учебный пример. Выполни в базе, где схемы batch_demo ещё нет.\nCREATE SCHEMA batch_demo;\nCREATE TABLE batch_demo.report_orders (order_id integer PRIMARY KEY);\nCREATE TABLE batch_demo.loaded_batches (batch_id integer PRIMARY KEY);\n\nBEGIN;\nINSERT INTO batch_demo.report_orders VALUES (314), (315), (316);\nINSERT INTO batch_demo.loaded_batches VALUES (27);\nCOMMIT;\n\n-- В рабочем сценарии проверка идёт после переподключения через orders-write.\nSELECT EXISTS (\n    SELECT 1\n    FROM batch_demo.loaded_batches\n    WHERE batch_id = 27\n) AS batch_loaded;\n-- Ожидаемый результат: true.",
+      "question": "Напиши запрос, который проверяет наличие отметки для партии № 28 и возвращает true или false.",
+      "hint": "Внутри EXISTS найди строку по batch_id в таблице отметок.",
+      "answer": "SELECT EXISTS (\n    SELECT 1 FROM batch_demo.loaded_batches WHERE batch_id = 28\n) AS batch_loaded;\n-- В учебных данных результат false."
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "Конспект занятия «Кластер на работе»"
+      }
+    ]
   }
 ]
