@@ -680,5 +680,43 @@
         "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/chto-takoe-dwh/"
       }
     ]
+  },
+  {
+    "id": "dwh-architecture",
+    "title": "Архитектура DWH — от сырых возвратов до витрины",
+    "terms": [
+      "Теория хранилищ",
+      "DWH",
+      "архитектура",
+      "raw",
+      "сырой слой",
+      "очищенный слой",
+      "витрина",
+      "GROUP BY"
+    ],
+    "takeaway": "Очищенный слой хранит отдельные возвраты. Витрина хранит итог на дату и категорию.",
+    "summary": [
+      "Raw-слой сохраняет полученные данные, чтобы можно было проверить, что прислал источник.",
+      "Очищенный слой приводит значения к нужным типам и сохраняет детализацию: одна строка на возврат.",
+      "Витрина готовит данные для отчёта. В примере одна строка содержит итог на дату и категорию."
+    ],
+    "example": "Сумма «1 200,50» превращается в число 1200.50. Вместе с возвратом на 300.00 за тот же день и категорию она даёт итог 1500.50.",
+    "diagram": "Источник → raw: исходный текст → очищенный слой: числовая сумма → витрина: итог по дню и категории",
+    "question": "В отчёте появилась неверная сумма. В каком слое проверить значение, которое прислал источник?",
+    "hint": "Нужен слой до преобразования типов.",
+    "answer": "В raw-слое. Найди исходную запись по номеру возврата и сравни значение с очищенным слоем.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "example": "-- Выполни в учебной БД, где схемы dwh_layers_demo ещё нет.\nCREATE SCHEMA dwh_layers_demo;\nCREATE TABLE dwh_layers_demo.raw_returns (\n    return_id integer PRIMARY KEY,\n    return_date date NOT NULL,\n    category text NOT NULL,\n    refund_amount_text text NOT NULL\n);\nINSERT INTO dwh_layers_demo.raw_returns VALUES\n    (1, DATE '2026-12-01', 'Электроника', '1 200,50'),\n    (2, DATE '2026-12-01', 'Электроника', '300,00'),\n    (3, DATE '2026-12-01', 'Одежда', '150,00');\n\n-- Учебные строки имеют одинаковый формат и обычные пробелы.\nCREATE TABLE dwh_layers_demo.clean_returns AS\nSELECT return_id, return_date, category,\n       REPLACE(REPLACE(refund_amount_text, ' ', ''), ',', '.')::numeric(12,2)\n           AS refund_amount\nFROM dwh_layers_demo.raw_returns;\n\nCREATE TABLE dwh_layers_demo.daily_refunds AS\nSELECT return_date, category, SUM(refund_amount) AS total_refunds\nFROM dwh_layers_demo.clean_returns\nGROUP BY return_date, category;\n\nSELECT * FROM dwh_layers_demo.daily_refunds ORDER BY category;\n-- За 1 декабря: электроника 1500.50, одежда 150.00.",
+      "question": "Из очищенной таблицы получи сумму возвратов по каждой категории за весь период. Какие поля нужны в SELECT и GROUP BY?",
+      "hint": "Для одной строки на категорию оставь только категорию и агрегат суммы.",
+      "answer": "SELECT category, SUM(refund_amount) AS total_refunds\nFROM dwh_layers_demo.clean_returns\nGROUP BY category;"
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "Конспект занятия «Архитектура DWH» · учебный пример с возвратами"
+      }
+    ]
   }
 ]
