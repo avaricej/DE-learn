@@ -643,5 +643,42 @@
         "url": "https://awoc.wolski.fi/dlib/big-data/Pritchett08-baseACID-acmqueue.pdf"
       }
     ]
+  },
+  {
+    "id": "dwh",
+    "title": "DWH — данные из разных систем для одного отчёта",
+    "terms": [
+      "Теория хранилищ",
+      "DWH",
+      "Data Warehouse",
+      "хранилище данных",
+      "JOIN",
+      "GROUP BY"
+    ],
+    "takeaway": "Рабочая база обслуживает операции магазина. DWH объединяет данные для аналитики.",
+    "summary": [
+      "DWH собирает данные из разных систем, чтобы анализировать их вместе.",
+      "Для отчёта о возвратах система возвратов даёт сумму и номер товара, а каталог даёт категорию.",
+      "JOIN связывает записи по product_id. GROUP BY даёт отдельную итоговую сумму для каждой категории."
+    ],
+    "example": "Возвраты на 300 и 200 рублей относятся к электронике. Ещё один возврат на 150 рублей относится к одежде. Итоги: 500 и 150 рублей.",
+    "diagram": "Система возвратов + каталог → таблицы в DWH → отчёт о возвратах по категориям",
+    "question": "Нужна сумма возвратов по брендам. Какие данные добавить из каталога и как связать их с возвратами?",
+    "hint": "Номер товара есть в обоих источниках. Какой атрибут нужен для группировки?",
+    "answer": "Взять бренд из каталога, связать данные по product_id и сгруппировать возвраты по бренду.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "example": "-- Выполни в учебной БД, где схемы dwh_demo ещё нет.\nCREATE SCHEMA dwh_demo;\nCREATE TABLE dwh_demo.products (\n    product_id integer PRIMARY KEY,\n    category text NOT NULL\n);\nCREATE TABLE dwh_demo.returns (\n    return_id integer PRIMARY KEY,\n    product_id integer NOT NULL REFERENCES dwh_demo.products (product_id),\n    refund_amount numeric(10,2) NOT NULL\n);\n\nINSERT INTO dwh_demo.products VALUES (10, 'Электроника'), (20, 'Одежда');\nINSERT INTO dwh_demo.returns VALUES (1, 10, 300), (2, 10, 200), (3, 20, 150);\n\nSELECT p.category, SUM(r.refund_amount) AS total_refunds\nFROM dwh_demo.returns AS r\nJOIN dwh_demo.products AS p ON r.product_id = p.product_id\nGROUP BY p.category;\n-- Электроника: 500.00, Одежда: 150.00.",
+      "question": "Измени запрос так, чтобы он считал количество возвратов по категориям вместо суммы. Что изменится после SELECT?",
+      "hint": "Для количества строк используется COUNT(*). Связь по product_id и группировка по категории остаются.",
+      "answer": "SELECT p.category, COUNT(*) AS refund_count\nFROM dwh_demo.returns AS r\nJOIN dwh_demo.products AS p ON r.product_id = p.product_id\nGROUP BY p.category;\n-- Электроника: 2, Одежда: 1."
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Что такое DWH",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/chto-takoe-dwh/"
+      }
+    ]
   }
 ]
