@@ -2,7 +2,7 @@
 body { margin: 0; background: #f2f5fa; color: #14243c; font: 1rem/1.6 system-ui, sans-serif; }
 main { width: min(100% - 2rem, 48rem); margin: 3rem auto; }
 h1 { font-size: clamp(1.9rem, 6vw, 3rem); line-height: 1.1; }
-h2 { margin-top: 0; }
+h2 { margin: 0 0 1.15rem; font-size: clamp(1.4rem, 4vw, 1.85rem); line-height: 1.25; }
 article h3 { margin: 1.25rem 0 .35rem; font-size: 1rem; }
 article :is(p, ul, pre) { margin-top: .35rem; }
 .controls, article { padding: clamp(1rem, 4vw, 2rem); background: white; border: 1px solid #cbd5e4; border-radius: 1rem; }
@@ -10,11 +10,15 @@ article :is(p, ul, pre) { margin-top: .35rem; }
 input, select { font: inherit; }
 input[type="search"], select { width: 100%; border: 1px solid #899bb4; border-radius: .4rem; padding: .55rem; background: white; color: inherit; }
 fieldset { margin: .5rem 0; border: 1px solid #cbd5e4; border-radius: .4rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
-article + article { margin-top: 1rem; }
+article li + li { margin-top: .45rem; }
 details { border-top: 1px solid #cbd5e4; padding: .65rem 0; }
 summary { cursor: pointer; font-weight: 650; }
+details[open] > summary { margin-bottom: .55rem; }
+dt { font-weight: 650; }
+dd { margin: .2rem 0 .85rem; }
 .example, pre { padding: .75rem; background: #eaf2ff; border-radius: .4rem; }
 pre { overflow-x: auto; }
-.takeaway { text-decoration: underline #8b1e2f .14em; text-underline-offset: .2em; }
+.takeaway { border-inline-start: .2rem solid #8b1e2f; padding-inline-start: .75rem; font-weight: 650; }
+select, article { min-width: 0; }
 a { color: #184a9d; }
 :focus-visible { outline: 3px solid #2258b0; outline-offset: 3px; }

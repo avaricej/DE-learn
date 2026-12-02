@@ -1,5 +1,6 @@
 const search = document.querySelector('#search');
 const section = document.querySelector('#section');
+const topic = document.querySelector('#topic');
 const status = document.querySelector('#status');
 const results = document.querySelector('#cards');
 const modes = document.querySelectorAll('input[name="mode"]');
@@ -16,6 +17,18 @@ function disclosure(label, text, tag = 'p') {
   return details;
 }
 
+function renderDetails(card) {
+  if (!card.details?.length) return null;
+
+  const list = document.createElement('dl');
+  for (const { title, text } of card.details) {
+    list.append(element('dt', title), element('dd', text));
+  }
+  const details = document.createElement('details');
+  details.append(element('summary', 'Разобрать подробнее'), list);
+  return details;
+}
+
 function renderCard(card, quiz) {
   const article = document.createElement('article');
   article.append(element('h2', card.title));
@@ -28,6 +41,10 @@ function renderCard(card, quiz) {
       disclosure('Показать ответ', card.answer),
     );
   } else {
+    if (card.context) {
+      article.append(element('h3', 'Зачем это нужно'), element('p', card.context));
+    }
+
     const summary = document.createElement('ul');
     for (const line of card.summary) {
       summary.append(element('li', line));
@@ -35,11 +52,9 @@ function renderCard(card, quiz) {
     article.append(element('h3', 'Суть'), summary);
 
     if (card.takeaway) {
-      const takeaway = element('p', '');
-      const emphasis = element('strong', card.takeaway);
-      emphasis.className = 'takeaway';
-      takeaway.append(emphasis);
-      article.append(element('h3', 'Главное различие'), takeaway);
+      const takeaway = element('p', card.takeaway);
+      takeaway.className = 'takeaway';
+      article.append(element('h3', 'Главное, что запомнить'), takeaway);
     }
 
     const example = element('p', card.example);
@@ -49,19 +64,24 @@ function renderCard(card, quiz) {
     if (card.diagram) {
       article.append(element('h3', 'Схема'), element('p', card.diagram));
     }
+
+    const details = renderDetails(card);
+    if (details) article.append(details);
   }
 
   if (card.practice) {
-    const { dialect, example, question, hint, answer } = card.practice;
-    article.append(element('h3', (quiz ? 'Практика · ' : 'SQL · ') + dialect));
+    const { dialect, setup, example, question, hint, answer } = card.practice;
     if (quiz) {
       article.append(
+        element('h3', 'Практика · ' + dialect),
         element('p', question),
         disclosure('Подсказка к практике', hint),
         disclosure('Ответ на практику', answer, 'pre'),
       );
     } else {
-      article.append(element('pre', example));
+      const practice = disclosure('Практика · ' + dialect, example, 'pre');
+      if (setup) practice.insertBefore(element('p', setup), practice.lastChild);
+      article.append(practice);
     }
   }
 
@@ -78,7 +98,9 @@ function renderCard(card, quiz) {
     }
     sources.append(item);
   }
-  article.append(element('h3', 'Источники'), sources);
+  const references = document.createElement('details');
+  references.append(element('summary', 'Источники'), sources);
+  article.append(references);
   return article;
 }
 
@@ -88,21 +110,35 @@ async function start() {
   const cards = await response.json();
 
   function render() {
-    const query = search.value.trim().toLocaleLowerCase('ru');
+    const selected = cards.find(card => card.id === topic.value);
     const quiz = document.querySelector('input[name="mode"]:checked').value === 'quiz';
+    results.replaceChildren(...(selected ? [renderCard(selected, quiz)] : []));
+  }
+
+  function filterTopics() {
+    const query = search.value.trim().toLocaleLowerCase('ru');
+    const previous = topic.value;
     const matches = cards.filter(card => {
       const terms = [card.title, ...card.terms].join(' ').toLocaleLowerCase('ru');
       return terms.includes(query) &&
         (!section.value || card.sources.some(source => source.section === section.value));
     });
-    status.textContent = matches.length ? '' : 'В этом разделе ничего не найдено.';
-    results.replaceChildren(...matches.map(card => renderCard(card, quiz)));
+    topic.replaceChildren(...matches.map(card => {
+      const option = element('option', card.title);
+      option.value = card.id;
+      return option;
+    }));
+    if (matches.some(card => card.id === previous)) topic.value = previous;
+    topic.disabled = matches.length === 0;
+    status.textContent = matches.length ? '' : 'По этому запросу в выбранном разделе карточек нет.';
+    render();
   }
 
-  search.addEventListener('input', render);
-  section.addEventListener('change', render);
+  search.addEventListener('input', filterTopics);
+  section.addEventListener('change', filterTopics);
+  topic.addEventListener('change', render);
   for (const mode of modes) mode.addEventListener('change', render);
-  render();
+  filterTopics();
 }
 
 start().catch(() => {
