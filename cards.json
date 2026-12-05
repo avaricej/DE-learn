@@ -2387,5 +2387,1639 @@
       "question": "Что такое третья нормальная форма?",
       "answer": "Для таблицы с одним возможным ключом в 3НФ неключевые поля зависят от всего ключа и не зависят от него через другие неключевые поля. Например, номер заказа определяет клиента, а номер клиента — текущее имя. Храню имя в таблице клиентов."
     }
+  },
+  {
+    "id": "sql-relations",
+    "title": "Таблицы и ключи — как связать заказ и клиента",
+    "terms": [
+      "Блок 1",
+      "Базы данных",
+      "SQL",
+      "первичный ключ",
+      "внешний ключ",
+      "PRIMARY KEY",
+      "FOREIGN KEY"
+    ],
+    "context": "Магазин хранит клиентов и заказы в отдельных таблицах. Нужно узнать, кому принадлежит заказ № 102.",
+    "summary": [
+      "Строка customers описывает клиента. Строка orders описывает заказ.",
+      "Первичный ключ customers.customer_id отличает одного клиента от другого.",
+      "Внешний ключ orders.customer_id ссылается на клиента. У одного клиента может быть несколько заказов."
+    ],
+    "takeaway": "Первичный ключ определяет строку, внешний ключ связывает её с другой таблицей.",
+    "example": "Анна имеет customer_id = 7. Заказы № 101 и № 102 ссылаются на клиента № 7.",
+    "visual": {
+      "caption": "Два заказа относятся к одному клиенту",
+      "lanes": [
+        {
+          "label": "Связь",
+          "steps": [
+            {
+              "title": "Заказы",
+              "value": "№ 101 и № 102",
+              "kind": "data"
+            },
+            {
+              "title": "Внешний ключ",
+              "value": "customer_id = 7",
+              "kind": "action"
+            },
+            {
+              "title": "Клиент",
+              "value": "Анна, № 7",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что повторяется",
+        "text": "В orders номера заказов уникальны. Номер клиента может повторяться, если клиент сделал несколько заказов."
+      }
+    ],
+    "interview": {
+      "question": "Чем первичный ключ отличается от внешнего?",
+      "answer": "Первичный ключ однозначно определяет строку своей таблицы. Внешний ключ ссылается на ключ другой таблицы и позволяет проверить, что связанная запись существует."
+    },
+    "question": "Могут ли заказы № 101 и № 102 иметь одинаковый customer_id?",
+    "hint": "Подумай, может ли клиент оформить два заказа.",
+    "answer": "Да. Это два заказа одного клиента, и строки различаются по order_id.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, customer_id) AS (VALUES (101, 7), (102, 7), (103, 8))\nSELECT order_id FROM orders WHERE customer_id = 7 ORDER BY order_id;\n-- Ожидается: 101, 102.",
+      "question": "В orders есть order_id и customer_id. Какой заказ принадлежит клиенту № 8?",
+      "hint": "Отфильтруй по customer_id = 8.",
+      "answer": "WITH orders(order_id, customer_id) AS (VALUES (101, 7), (102, 7), (103, 8))\nSELECT order_id FROM orders WHERE customer_id = 8;\n-- Ожидается: 103."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 1",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-select",
+    "title": "SELECT, WHERE и ORDER BY — найти самый дорогой заказ",
+    "terms": [
+      "Блок 2",
+      "фильтрация",
+      "сортировка",
+      "LIMIT",
+      "ORDER BY"
+    ],
+    "context": "Поддержке нужен самый дорогой из оплаченных заказов. При одинаковой сумме выбираем заказ с меньшим номером.",
+    "summary": [
+      "WHERE оставляет заказы с нужным статусом.",
+      "ORDER BY amount DESC ставит дорогие заказы первыми. order_id разрешает ничью.",
+      "LIMIT 1 оставляет первую строку после сортировки."
+    ],
+    "takeaway": "Для предсказуемого топа задай порядок и правило для равных значений.",
+    "example": "Есть оплаченные заказы № 101 на 900 ₽ и № 102 на 1 500 ₽. Неоплаченный заказ № 103 на 2 000 ₽ исключается.",
+    "visual": {
+      "caption": "Из трёх заказов выбираем один",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "WHERE",
+              "value": "Остаются 101 и 102",
+              "kind": "action"
+            },
+            {
+              "title": "ORDER BY",
+              "value": "Сначала 102, затем 101",
+              "kind": "action"
+            },
+            {
+              "title": "LIMIT 1",
+              "value": "Заказ 102 · 1 500 ₽",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Если суммы одинаковые",
+        "text": "При ORDER BY amount DESC, order_id порядок при ничьей задаётся номером заказа по возрастанию."
+      }
+    ],
+    "interview": {
+      "question": "Зачем ORDER BY в запросе с LIMIT?",
+      "answer": "LIMIT ограничивает количество строк. ORDER BY задаёт, какие строки идут первыми. Для стабильного результата при равных значениях добавляю сортировку по уникальному полю."
+    },
+    "question": "Заказ № 103 на 2 000 ₽ ещё не оплачен. Может ли он стать первым в этом запросе?",
+    "hint": "Проверь, какие строки остаются после WHERE.",
+    "answer": "Нет. Условие по статусу удаляет его до сортировки.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, status, amount) AS (VALUES (101, 'paid', 900), (102, 'paid', 1500), (103, 'created', 2000))\nSELECT order_id, amount FROM orders WHERE status = 'paid'\nORDER BY amount DESC, order_id LIMIT 1;\n-- Ожидается: 102 | 1500.",
+      "question": "В orders(order_id, status, amount) найди самый дешёвый оплаченный заказ. При равенстве выбери меньший номер.",
+      "hint": "Для самой маленькой суммы используй ASC.",
+      "answer": "WITH orders(order_id, status, amount) AS (VALUES (101, 'paid', 900), (102, 'paid', 1500), (103, 'created', 2000))\nSELECT order_id, amount FROM orders WHERE status = 'paid'\nORDER BY amount ASC, order_id LIMIT 1;\n-- Ожидается: 101 | 900."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 2",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-order.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-aggregation",
+    "title": "GROUP BY и HAVING — сумма на город",
+    "terms": [
+      "Блок 3",
+      "агрегация",
+      "SUM",
+      "COUNT",
+      "GROUP BY",
+      "HAVING"
+    ],
+    "context": "Есть три оплаченных заказа. Нужно посчитать выручку по городам и оставить только города с выручкой больше 1 000 ₽.",
+    "summary": [
+      "GROUP BY city собирает заказы одного города в группу.",
+      "SUM(amount) считает сумму внутри группы.",
+      "HAVING применяется к готовому итогу группы. WHERE отбирает исходные строки."
+    ],
+    "takeaway": "Одна строка результата на город. HAVING фильтрует уже посчитанный итог.",
+    "example": "Казань: 600 + 900 = 1 500 ₽. Тверь: 700 ₽. После HAVING остаётся Казань.",
+    "visual": {
+      "caption": "Три заказа превращаются в один итог отчёта",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "Три заказа",
+              "value": "Казань 600 и 900 · Тверь 700",
+              "kind": "data"
+            },
+            {
+              "title": "SUM по городу",
+              "value": "Казань 1 500 · Тверь 700",
+              "kind": "action"
+            },
+            {
+              "title": "HAVING > 1 000",
+              "value": "Казань · 1 500 ₽",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "WHERE и HAVING вместе",
+        "text": "Если есть неоплаченные заказы, сначала отсеки их через WHERE. Затем фильтруй суммы через HAVING."
+      }
+    ],
+    "interview": {
+      "question": "В чём разница между WHERE и HAVING?",
+      "answer": "WHERE фильтрует отдельные строки, которые попадут в расчёт. HAVING фильтрует группы по рассчитанному итогу, например оставляет города, где SUM(amount) больше 1 000."
+    },
+    "question": "Где отфильтровать город с суммой выручки больше 1 000 ₽?",
+    "hint": "Выручка города вычисляется по группе.",
+    "answer": "В HAVING SUM(amount) > 1000.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(city, amount) AS (VALUES ('Казань', 600), ('Казань', 900), ('Тверь', 700))\nSELECT city, SUM(amount) AS revenue FROM orders\nGROUP BY city HAVING SUM(amount) > 1000;\n-- Ожидается: Казань | 1500.",
+      "question": "По orders(city, amount) верни только города, в которых не меньше двух заказов, и число заказов.",
+      "hint": "Сначала сгруппируй по city. Затем проверь COUNT(*).",
+      "answer": "WITH orders(city, amount) AS (VALUES ('Казань', 600), ('Казань', 900), ('Тверь', 700))\nSELECT city, COUNT(*) AS orders_count FROM orders\nGROUP BY city HAVING COUNT(*) >= 2;\n-- Ожидается: Казань | 2."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 3",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/tutorial-agg.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-null",
+    "title": "NULL — неизвестное значение и подсчёт",
+    "terms": [
+      "Блок 4",
+      "NULL",
+      "COALESCE",
+      "IS NULL",
+      "COUNT"
+    ],
+    "context": "В трёх заказах скидка равна 0 ₽, 100 ₽ и NULL. Последнее означает, что скидка неизвестна.",
+    "summary": [
+      "Для проверки неизвестного значения используют IS NULL.",
+      "COUNT(*) считает строки, COUNT(discount) — строки с известной скидкой.",
+      "COALESCE задаёт замену NULL, если это предусмотрено правилом расчёта."
+    ],
+    "takeaway": "Ноль — известная сумма, NULL — отсутствие известного значения.",
+    "example": "Все три заказа учитываются в COUNT(*). В COUNT(discount) учитываются 0 и 100, всего две строки.",
+    "visual": {
+      "caption": "Три строки, но только две известные скидки",
+      "lanes": [
+        {
+          "label": "Исходные данные",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "Скидка 0 ₽",
+              "value": "Известна",
+              "kind": "data"
+            },
+            {
+              "title": "Скидка 100 ₽",
+              "value": "Известна",
+              "kind": "data"
+            },
+            {
+              "title": "NULL",
+              "value": "Сумма неизвестна",
+              "kind": "issue"
+            }
+          ]
+        },
+        {
+          "label": "Подсчёт",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "COUNT(*)",
+              "value": "3 строки",
+              "kind": "result"
+            },
+            {
+              "title": "COUNT(discount)",
+              "value": "2 известные скидки",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Где уместен COALESCE",
+        "text": "Если интерфейс должен явно показывать отсутствие скидки как 0 по принятому правилу, используй COALESCE(discount, 0). Для проверки полноты данных сохрани различие между значениями."
+      }
+    ],
+    "interview": {
+      "question": "Чем COUNT(*) отличается от COUNT(столбец)?",
+      "answer": "COUNT(*) считает все строки после фильтрации. COUNT(столбец) пропускает только NULL в этом столбце. Число 0 учитывается."
+    },
+    "question": "Можно ли найти неизвестные скидки условием discount = NULL?",
+    "hint": "Для NULL есть специальная проверка.",
+    "answer": "Используй discount IS NULL. Сравнение discount = NULL даёт неизвестный результат.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, discount) AS (VALUES (101, 0), (102, 100), (103, NULL::integer))\nSELECT COUNT(*) AS total, COUNT(discount) AS known FROM orders;\n-- Ожидается: 3 | 2.",
+      "question": "В orders(order_id, discount) найди номер заказа, у которого скидка неизвестна.",
+      "hint": "Используй IS NULL в WHERE.",
+      "answer": "WITH orders(order_id, discount) AS (VALUES (101, 0), (102, 100), (103, NULL::integer))\nSELECT order_id FROM orders WHERE discount IS NULL;\n-- Ожидается: 103."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 4",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/functions-comparison.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-set-operations",
+    "title": "UNION, INTERSECT и EXCEPT — сравнить списки",
+    "terms": [
+      "Блок 5",
+      "множества",
+      "UNION ALL",
+      "INTERSECT",
+      "EXCEPT"
+    ],
+    "context": "Магазин сверяет номера заказов в двух каналах. В A есть № 101 и № 102, в B — № 102 и № 103.",
+    "summary": [
+      "UNION объединяет результаты и убирает одинаковые строки. UNION ALL сохраняет повторы.",
+      "INTERSECT оставляет строки, которые есть с обеих сторон.",
+      "EXCEPT оставляет строки первого запроса, которых нет во втором."
+    ],
+    "takeaway": "Сравниваем строки целиком. У запросов должно совпадать число столбцов, а их типы должны быть совместимы.",
+    "example": "Объединение даёт 101, 102, 103. Пересечение даёт 102. Разность A минус B даёт 101.",
+    "visual": {
+      "caption": "Что попадёт в результат на списках A и B",
+      "lanes": [
+        {
+          "label": "A = 101, 102 · B = 102, 103",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "UNION",
+              "value": "101, 102, 103",
+              "kind": "result"
+            },
+            {
+              "title": "INTERSECT",
+              "value": "102",
+              "kind": "result"
+            },
+            {
+              "title": "A EXCEPT B",
+              "value": "101",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Когда брать UNION ALL",
+        "text": "Если два одинаковых события нужно сохранить как отдельные записи, используй UNION ALL."
+      }
+    ],
+    "interview": {
+      "question": "Чем UNION отличается от UNION ALL?",
+      "answer": "UNION объединяет результаты и удаляет дублирующиеся строки. UNION ALL сохраняет их. Для сравнения строк учитываются все выбранные столбцы."
+    },
+    "question": "Какой заказ есть в B, но отсутствует в A?",
+    "hint": "С какой стороны EXCEPT должен стоять список B?",
+    "answer": "№ 103. Направление — B EXCEPT A.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH a(order_id) AS (VALUES (101), (102)), b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM a INTERSECT SELECT order_id FROM b;\n-- Ожидается: 102.",
+      "question": "Списки a(order_id) и b(order_id): получи номера, которые есть только в B.",
+      "hint": "Выбери порядок B, затем A.",
+      "answer": "WITH a(order_id) AS (VALUES (101), (102)), b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM b EXCEPT SELECT order_id FROM a;\n-- Ожидается: 103."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 5",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-union.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-joins",
+    "title": "INNER JOIN и LEFT JOIN — сохранить клиентов без заказов",
+    "terms": [
+      "Блок 6",
+      "JOIN",
+      "LEFT JOIN",
+      "INNER JOIN",
+      "связи",
+      "дубликаты"
+    ],
+    "context": "Нужно вывести всех клиентов, включая Олега, который ещё не оформил заказ. Анна оформила два.",
+    "summary": [
+      "INNER JOIN возвращает только совпавшие пары строк.",
+      "LEFT JOIN сохраняет каждого клиента. Если заказа нет, справа будут NULL.",
+      "У клиента с двумя заказами получится две строки."
+    ],
+    "takeaway": "Одна строка результата на совпавшую пару. LEFT JOIN добавляет строку для клиента без совпадений.",
+    "example": "При LEFT JOIN Анна появляется с заказами 101 и 102, Олег — один раз с NULL.",
+    "visual": {
+      "caption": "Список клиентов соединяем с заказами",
+      "lanes": [
+        {
+          "label": "Есть совпадения",
+          "steps": [
+            {
+              "title": "Анна · № 7",
+              "value": "Находим два заказа",
+              "kind": "data"
+            },
+            {
+              "title": "Результат",
+              "value": "Анна–101 и Анна–102",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Совпадения нет",
+          "steps": [
+            {
+              "title": "Олег · № 8",
+              "value": "Заказов нет",
+              "kind": "data"
+            },
+            {
+              "title": "Результат LEFT JOIN",
+              "value": "Олег–NULL",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Фильтр по правой таблице",
+        "text": "Если нужно сохранить клиентов без оплаченных заказов, добавь o.status = 'paid' в ON. Такое условие в WHERE удалит строки, у которых справа NULL."
+      }
+    ],
+    "interview": {
+      "question": "Чем LEFT JOIN отличается от INNER JOIN?",
+      "answer": "INNER JOIN оставляет только совпавшие пары. LEFT JOIN сохраняет также строки левой таблицы без пары, заполняя поля справа значениями NULL. Несколько совпадений дают несколько строк."
+    },
+    "question": "Почему Анна появилась в результате дважды?",
+    "hint": "Посчитай заказы с её customer_id.",
+    "answer": "У Анны два заказа. JOIN возвращает пару «клиент — заказ» для каждого.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH customers(customer_id, name) AS (VALUES (7, 'Анна'), (8, 'Олег')),\norders(order_id, customer_id) AS (VALUES (101, 7), (102, 7))\nSELECT c.name, o.order_id FROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nORDER BY c.customer_id, o.order_id;\n-- Ожидается: Анна | 101; Анна | 102; Олег | NULL.",
+      "question": "Есть customers(customer_id, name) и orders(order_id, customer_id). Верни имена и количество заказов для всех клиентов, включая клиентов без заказов.",
+      "hint": "После LEFT JOIN используй COUNT(o.order_id), иначе строка с NULL справа войдёт в подсчёт.",
+      "answer": "WITH customers(customer_id, name) AS (VALUES (7, 'Анна'), (8, 'Олег')),\norders(order_id, customer_id) AS (VALUES (101, 7), (102, 7))\nSELECT c.name, COUNT(o.order_id) FROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY c.customer_id, c.name ORDER BY c.customer_id;\n-- Ожидается: Анна | 2; Олег | 0."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 6",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-table-expressions.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-subqueries-cte",
+    "title": "Подзапросы и CTE — посчитать итог и отфильтровать",
+    "terms": [
+      "Блок 7",
+      "подзапрос",
+      "CTE",
+      "WITH",
+      "EXISTS"
+    ],
+    "context": "Финансам нужны клиенты, которые потратили больше 1 000 ₽. Заказы одного клиента сначала нужно сложить.",
+    "summary": [
+      "Подзапрос возвращает данные или значение для внешнего запроса.",
+      "CTE задаёт именованный результат внутри одного SQL-выражения.",
+      "Сначала считаем сумму на клиента, затем выбираем клиентов по итоговой сумме."
+    ],
+    "takeaway": "У каждого шага должно быть понятно, что означает его строка.",
+    "example": "После группировки: клиент № 7 — 1 500 ₽, клиент № 8 — 700 ₽. Итоговый запрос оставляет клиента № 7.",
+    "visual": {
+      "caption": "Именованные шаги запроса",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "orders",
+              "value": "Три заказа",
+              "kind": "data"
+            },
+            {
+              "title": "CTE totals",
+              "value": "Клиент 7 → 1 500 · клиент 8 → 700",
+              "kind": "action"
+            },
+            {
+              "title": "Внешний SELECT",
+              "value": "Клиент 7",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Где виден CTE",
+        "text": "Имя totals доступно в том SQL-выражении, к которому относится WITH. Следующий отдельный запрос его не увидит."
+      }
+    ],
+    "interview": {
+      "question": "Когда полезен CTE?",
+      "answer": "CTE помогает назвать промежуточный шаг внутри запроса. Например, сначала считаю выручку по клиентам в totals, затем фильтрую её во внешнем SELECT."
+    },
+    "question": "Какая строка в CTE totals соответствует клиенту № 7?",
+    "hint": "Сложи 600 ₽ и 900 ₽.",
+    "answer": "Одна строка: customer_id = 7, покупок на 1 500 ₽.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(customer_id, amount) AS (VALUES (7, 600), (7, 900), (8, 700)),\ntotals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id)\nSELECT customer_id, total FROM totals WHERE total > 1000;\n-- Ожидается: 7 | 1500.",
+      "question": "Есть orders(customer_id, amount). Посчитай сумму по клиентам в CTE и верни клиентов с суммой меньше 1 000 ₽.",
+      "hint": "Смени условие на внешнем шаге.",
+      "answer": "WITH orders(customer_id, amount) AS (VALUES (7, 600), (7, 900), (8, 700)),\ntotals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id)\nSELECT customer_id, total FROM totals WHERE total < 1000;\n-- Ожидается: 8 | 700."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 7",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-with.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-window-basics",
+    "title": "Оконные функции — пронумеровать заказы клиента",
+    "terms": [
+      "Блок 8",
+      "оконные функции",
+      "ROW_NUMBER",
+      "RANK",
+      "DENSE_RANK",
+      "PARTITION BY"
+    ],
+    "context": "Нужно отметить первый заказ каждого клиента. При этом хочется сохранить остальные строки для отчёта.",
+    "summary": [
+      "ROW_NUMBER() OVER (...) нумерует строки и оставляет их в результате.",
+      "PARTITION BY customer_id начинает нумерацию заново для каждого клиента.",
+      "ORDER BY order_date, order_id задаёт порядок внутри клиента."
+    ],
+    "takeaway": "Окно добавляет расчёт к каждой строке. GROUP BY обычно сворачивает строки в группы.",
+    "example": "У клиента № 7 заказы № 101 и № 102 получают номера 1 и 2. У клиента № 8 заказ № 103 получает номер 1.",
+    "visual": {
+      "caption": "Для каждого клиента свой счётчик",
+      "lanes": [
+        {
+          "label": "Клиент № 7",
+          "steps": [
+            {
+              "title": "Заказ 101",
+              "value": "Первый по дате",
+              "kind": "data"
+            },
+            {
+              "title": "Заказ 102",
+              "value": "Номер 2 в своём окне",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Клиент № 8",
+          "steps": [
+            {
+              "title": "Заказ 103",
+              "value": "Номер 1 в своём окне",
+              "kind": "result"
+            },
+            {
+              "title": "Результат запроса",
+              "value": "Все три заказа сохраняются",
+              "kind": "data"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Ранги при равенстве",
+        "text": "RANK даёт одинаковый ранг равным строкам и оставляет пропуск после них. DENSE_RANK считает без пропусков. ROW_NUMBER присваивает разные номера."
+      }
+    ],
+    "interview": {
+      "question": "Чем оконная функция отличается от GROUP BY?",
+      "answer": "GROUP BY сворачивает данные до одной строки на группу. Оконная функция сохраняет отдельные строки и добавляет результат расчёта по окну, например номер заказа внутри клиента."
+    },
+    "question": "С какого номера начнутся заказы клиента № 8?",
+    "hint": "PARTITION BY разделяет клиентов.",
+    "answer": "С 1. У клиента № 8 отдельная группа строк для нумерации.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, customer_id, order_date) AS (VALUES\n    (101, 7, DATE '2026-12-01'), (102, 7, DATE '2026-12-02'), (103, 8, DATE '2026-12-02')),\nnumbered AS (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date, order_id) AS rn\n    FROM orders\n)\nSELECT order_id, rn FROM numbered ORDER BY order_id;\n-- Ожидается: 101 | 1; 102 | 2; 103 | 1.",
+      "question": "В orders с полями order_id, customer_id, order_date оставь только первые заказы клиентов. При равных датах выбери меньший order_id.",
+      "hint": "Внешний SELECT может отфильтровать уже рассчитанный rn.",
+      "answer": "WITH orders(order_id, customer_id, order_date) AS (VALUES\n    (101, 7, DATE '2026-12-01'), (102, 7, DATE '2026-12-02'), (103, 8, DATE '2026-12-02')),\nnumbered AS (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date, order_id) AS rn\n    FROM orders\n)\nSELECT order_id FROM numbered WHERE rn = 1 ORDER BY order_id;\n-- Ожидается: 101, 103."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 8",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/tutorial-window.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-window-frames",
+    "title": "Оконный кадр — нарастающий итог по дням",
+    "terms": [
+      "Блок 9",
+      "кадр",
+      "ROWS",
+      "RANGE",
+      "LAG",
+      "LEAD",
+      "скользящее среднее"
+    ],
+    "context": "Выручка за три дня — 100, 40 и 60 ₽. Нужна отдельная строка на день с суммой с начала периода.",
+    "summary": [
+      "ORDER BY задаёт порядок, ROWS ... задаёт, какие строки входят в расчёт.",
+      "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW берёт строки от начала окна до текущей.",
+      "LAG позволяет получить значение предыдущей строки в заданном порядке."
+    ],
+    "takeaway": "Порядок отвечает за соседство строк, кадр — за состав строк в агрегате.",
+    "example": "Нарастающий итог: первый день — 100, второй — 140, третий — 200 ₽.",
+    "visual": {
+      "caption": "Кадр растёт на одну строку каждый день",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "1 декабря",
+              "value": "100 ₽ → итог 100",
+              "kind": "data"
+            },
+            {
+              "title": "2 декабря",
+              "value": "40 ₽ → итог 140",
+              "kind": "data"
+            },
+            {
+              "title": "3 декабря",
+              "value": "60 ₽ → итог 200",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Почему задаём ROWS явно",
+        "text": "Кадр по умолчанию при ORDER BY учитывает равные значения сортировки как группу. Для вычисления по отдельным строкам добавляем устойчивый порядок и задаём ROWS."
+      }
+    ],
+    "interview": {
+      "question": "Что такое оконный кадр?",
+      "answer": "Кадр задаёт набор строк, попадающих в оконный агрегат для текущей строки. Например, ROWS от начала окна до текущей строки даёт нарастающий итог по дням."
+    },
+    "question": "Какие продажи входят в нарастающий итог за 2 декабря?",
+    "hint": "Кадр идёт от начала до текущего дня.",
+    "answer": "100 и 40 ₽. Итог — 140 ₽.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH daily(day, revenue) AS (VALUES\n    (DATE '2026-12-01', 100), (DATE '2026-12-02', 40), (DATE '2026-12-03', 60))\nSELECT day, SUM(revenue) OVER (\n    ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total FROM daily ORDER BY day;\n-- Ожидается: 100, 140, 200.",
+      "question": "В daily(day, revenue) вычисли среднюю выручку текущего и предыдущего дня. Для первого дня используй имеющуюся строку.",
+      "hint": "Возьми AVG и начни кадр на 1 PRECEDING.",
+      "answer": "WITH daily(day, revenue) AS (VALUES\n    (DATE '2026-12-01', 100), (DATE '2026-12-02', 40), (DATE '2026-12-03', 60))\nSELECT day, ROUND(AVG(revenue) OVER (\n    ORDER BY day ROWS BETWEEN 1 PRECEDING AND CURRENT ROW\n), 2) AS moving_avg FROM daily ORDER BY day;\n-- Ожидается: 100.00, 70.00, 50.00."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 9",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS"
+      }
+    ]
+  },
+  {
+    "id": "sql-query-plans",
+    "title": "EXPLAIN — понять, как выполняется запрос",
+    "terms": [
+      "Блок 10",
+      "оптимизация",
+      "EXPLAIN",
+      "ANALYZE",
+      "buffers",
+      "план запроса"
+    ],
+    "context": "Запрос ищет один заказ. Нужно понять, как PostgreSQL читает таблицу и сколько работы делает.",
+    "summary": [
+      "EXPLAIN показывает выбранные операции и оценки планировщика.",
+      "EXPLAIN ANALYZE действительно выполняет запрос и добавляет фактические измерения.",
+      "Для сравнения планов проверь одинаковый результат и сопоставимые условия запуска."
+    ],
+    "takeaway": "Смотри на план и фактические данные. Крошечный пример может выбрать последовательное чтение даже с индексом.",
+    "example": "На двух строках PostgreSQL может выполнить Seq Scan. На большой таблице с подходящим условием возможен поиск по индексу.",
+    "visual": {
+      "caption": "У запроса есть план и измерение",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "Запрос",
+              "value": "Найти заказ 101",
+              "kind": "action"
+            },
+            {
+              "title": "EXPLAIN",
+              "value": "Как планируется чтение",
+              "kind": "data"
+            },
+            {
+              "title": "ANALYZE",
+              "value": "Фактические строки и время",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Осторожно с изменениями",
+        "text": "С ANALYZE команды INSERT, UPDATE и DELETE будут выполнены. Для учебной проверки используй учебную БД и явную транзакцию с откатом, если команда это допускает."
+      }
+    ],
+    "interview": {
+      "question": "Чем EXPLAIN ANALYZE отличается от EXPLAIN?",
+      "answer": "EXPLAIN показывает план и оценки. EXPLAIN ANALYZE запускает запрос и дополнительно показывает фактические строки и время, поэтому команды изменения данных при такой проверке действительно выполняются."
+    },
+    "question": "Индекс есть, но на таблице из двух строк выбран Seq Scan. Это ошибка?",
+    "hint": "Подумай, сколько страниц стоит прочитать целиком.",
+    "answer": "Не обязательно. Для маленькой таблицы чтение целиком может быть дешевле поиска по индексу.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример целиком в новом сеансе учебной базы PostgreSQL. Он создаёт временные объекты.",
+      "example": "CREATE TEMP TABLE sqlka_plan_orders(order_id integer PRIMARY KEY);\nINSERT INTO sqlka_plan_orders VALUES (101), (102);\nEXPLAIN SELECT * FROM sqlka_plan_orders WHERE order_id = 101;\n-- Ожидается: План выборки.",
+      "question": "Напиши EXPLAIN с фактическим выполнением и статистикой буферов для поиска заказа 101 в sqlka_plan_orders(order_id).",
+      "hint": "Добавь параметры ANALYZE и BUFFERS.",
+      "answer": "CREATE TEMP TABLE sqlka_plan_orders(order_id integer PRIMARY KEY);\nINSERT INTO sqlka_plan_orders VALUES (101), (102);\nEXPLAIN (ANALYZE, BUFFERS) SELECT * FROM sqlka_plan_orders WHERE order_id = 101;\n-- Ожидается: План с фактическими строками; конкретные операции и время зависят от среды."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 10",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/using-explain.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-dates-strings",
+    "title": "Даты и строки — месяц заказа и чистый код",
+    "terms": [
+      "Блок 11",
+      "даты",
+      "строки",
+      "date_trunc",
+      "trim",
+      "upper"
+    ],
+    "context": "Заказ пришёл с датой 12 декабря и кодом склада с пробелами и строчными буквами.",
+    "summary": [
+      "date_trunc('month', ...) приводит отметку времени к началу месяца.",
+      "TRIM убирает пробелы по краям, UPPER приводит буквы к верхнему регистру.",
+      "Для timestamp with time zone сначала определись с часовым поясом отчёта."
+    ],
+    "takeaway": "Период и текстовый ключ приводи к выбранному виду до группировки или сравнения.",
+    "example": "12 декабря → 1 декабря как начало месяца. « msk-01 » → «MSK-01».",
+    "visual": {
+      "caption": "Два преобразования одной строки",
+      "lanes": [
+        {
+          "label": "Дата",
+          "steps": [
+            {
+              "title": "Исходное значение",
+              "value": "12 декабря, 14:30",
+              "kind": "data"
+            },
+            {
+              "title": "Начало месяца",
+              "value": "1 декабря, 00:00",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Код",
+          "steps": [
+            {
+              "title": "Исходное значение",
+              "value": "« msk-01 »",
+              "kind": "data"
+            },
+            {
+              "title": "TRIM и UPPER",
+              "value": "MSK-01",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Даты и время",
+        "text": "Разность двух значений date даёт число дней. Разность двух timestamp даёт interval, например 2 days."
+      }
+    ],
+    "interview": {
+      "question": "Как сгруппировать заказы по месяцам в PostgreSQL?",
+      "answer": "Приведу дату заказа к началу месяца через date_trunc и сгруппирую по этому ключу. Для отметок с часовым поясом сначала определю, в каком часовом поясе строится отчёт."
+    },
+    "question": "У кода пробелы и по краям, и посередине. Какие уберёт TRIM(code)?",
+    "hint": "TRIM в таком виде работает с краями строки.",
+    "answer": "Только пробелы в начале и в конце.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(ordered_at, code) AS (VALUES (TIMESTAMP '2026-12-12 14:30:00', ' msk-01 '))\nSELECT date_trunc('month', ordered_at)::date AS month_start,\n       UPPER(TRIM(code)) AS clean_code FROM orders;\n-- Ожидается: 2026-12-01 | MSK-01.",
+      "question": "Из orders(ordered_at, code) получи дату начала дня и код без крайних пробелов в верхнем регистре.",
+      "hint": "Используй day вместо month и приведи результат к date.",
+      "answer": "WITH orders(ordered_at, code) AS (VALUES (TIMESTAMP '2026-12-12 14:30:00', ' msk-01 '))\nSELECT date_trunc('day', ordered_at)::date AS day_start,\n       UPPER(TRIM(code)) AS clean_code FROM orders;\n-- Ожидается: 2026-12-12 | MSK-01."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 11",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/functions-datetime.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-json",
+    "title": "JSONB — извлечь поле события",
+    "terms": [
+      "Блок 12",
+      "JSON",
+      "JSONB",
+      "->",
+      "->>",
+      "JSON null"
+    ],
+    "context": "Событие доставки пришло как JSON-объект с городом и суммой. Нужны отдельные столбцы для отчёта.",
+    "summary": [
+      "-> извлекает значение в формате JSON или JSONB. ->> возвращает текст.",
+      "Чтобы считать сумму, текстовое значение нужно привести к числовому типу.",
+      "При отсутствии ключа операция извлечения возвращает SQL NULL."
+    ],
+    "takeaway": "Выбери ключ, получи текст через ->> и приведи его к нужному типу.",
+    "example": "Из {\"city\":\"Казань\",\"amount\":900} извлекаем город Казань и целое число 900.",
+    "visual": {
+      "caption": "Из одного объекта получаем столбцы",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "JSONB-событие",
+              "value": "city = Казань · amount = 900",
+              "kind": "file"
+            },
+            {
+              "title": "Извлечение",
+              "value": "->> возвращает текст",
+              "kind": "action"
+            },
+            {
+              "title": "Результат",
+              "value": "город Казань · сумма 900 (integer)",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "JSON и JSONB",
+        "text": "JSON сохраняет исходное текстовое представление. JSONB хранит разобранную форму и поддерживает дополнительные индексы и операторы."
+      }
+    ],
+    "interview": {
+      "question": "Чем -> отличается от ->>?",
+      "answer": "Оператор -> извлекает часть JSON в формате JSON или JSONB. ->> возвращает извлечённое значение как текст, который можно привести к числу, если данные подходят."
+    },
+    "question": "Какой тип получишь от payload ->> 'amount'?",
+    "hint": "Две стрелки в операторе означают текстовый результат.",
+    "answer": "text. Чтобы получить целое число, можно добавить ::integer.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH events(payload) AS (VALUES\n    ('{\"city\":\"Казань\",\"amount\":900}'::jsonb),\n    ('{\"city\":\"Тверь\",\"amount\":300}'::jsonb))\nSELECT payload ->> 'city' AS city,\n       (payload ->> 'amount')::integer AS amount\nFROM events ORDER BY amount DESC;\n-- Ожидается: Казань | 900; Тверь | 300.",
+      "question": "В events(payload jsonb) сложи суммы из ключа amount. Данные содержат числа.",
+      "hint": "Извлеки текст, приведи к integer и передай в SUM.",
+      "answer": "WITH events(payload) AS (VALUES\n    ('{\"city\":\"Казань\",\"amount\":900}'::jsonb),\n    ('{\"city\":\"Тверь\",\"amount\":300}'::jsonb))\nSELECT SUM((payload ->> 'amount')::integer) AS total FROM events;\n-- Ожидается: 1200."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 12",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/functions-json.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-recursive-cte",
+    "title": "Рекурсивный CTE — подняться по дереву категорий",
+    "terms": [
+      "Блок 13",
+      "рекурсия",
+      "WITH RECURSIVE",
+      "иерархия",
+      "родитель",
+      "цикл"
+    ],
+    "context": "Товар находится в категории «Чай». Нужно найти всю цепочку до корня каталога.",
+    "summary": [
+      "Начальный запрос выбирает отправную строку.",
+      "Рекурсивная часть на каждом шаге находит родителя предыдущей строки.",
+      "Обход заканчивается, когда очередной шаг не находит строк. Для графа с циклами нужна защита."
+    ],
+    "takeaway": "Запомни старт, правило перехода и условие остановки.",
+    "example": "Чай → Напитки → Каталог. У «Каталога» parent_id равен NULL, поэтому следующий шаг пуст.",
+    "visual": {
+      "caption": "От листа к корню",
+      "lanes": [
+        {
+          "label": "Глубина шага",
+          "steps": [
+            {
+              "title": "0 · Чай",
+              "value": "id 3 · родитель 2",
+              "kind": "data"
+            },
+            {
+              "title": "1 · Напитки",
+              "value": "id 2 · родитель 1",
+              "kind": "data"
+            },
+            {
+              "title": "2 · Каталог",
+              "value": "id 1 · родителя нет",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Почему важен порядок",
+        "text": "Рекурсивный запрос собирает строки обхода. Для определённого порядка вывода добавь ORDER BY, например по глубине."
+      }
+    ],
+    "interview": {
+      "question": "Из каких частей состоит рекурсивный CTE?",
+      "answer": "Начальная часть задаёт строки, с которых начинается обход. Рекурсивная часть использует результат предыдущего шага и ищет следующие строки. Я отдельно проверяю условие остановки и возможность циклов."
+    },
+    "question": "Почему цепочка заканчивается на «Каталоге»?",
+    "hint": "Существует ли у корня строка-родитель?",
+    "answer": "У корня нет родителя. Следующий JOIN с parent_id = NULL не находит строку.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH RECURSIVE categories(id, parent_id, name) AS (\n    VALUES (1, NULL::integer, 'Каталог'), (2, 1, 'Напитки'), (3, 2, 'Чай')\n), chain AS (\n    SELECT id, parent_id, name, 0 AS depth FROM categories WHERE id = 3\n    UNION ALL\n    SELECT p.id, p.parent_id, p.name, c.depth + 1\n    FROM chain c JOIN categories p ON p.id = c.parent_id\n)\nSELECT name, depth FROM chain ORDER BY depth;\n-- Ожидается: Чай | 0; Напитки | 1; Каталог | 2.",
+      "question": "В рекурсивном CTE chain(name, depth и другие поля) верни только название корневой категории. У корня parent_id равен NULL.",
+      "hint": "Отфильтруй строку chain по parent_id IS NULL.",
+      "answer": "WITH RECURSIVE categories(id, parent_id, name) AS (\n    VALUES (1, NULL::integer, 'Каталог'), (2, 1, 'Напитки'), (3, 2, 'Чай')\n), chain AS (\n    SELECT id, parent_id, name, 0 AS depth FROM categories WHERE id = 3\n    UNION ALL\n    SELECT p.id, p.parent_id, p.name, c.depth + 1\n    FROM chain c JOIN categories p ON p.id = c.parent_id\n)\nSELECT name FROM chain WHERE parent_id IS NULL;\n-- Ожидается: Каталог."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 13",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-with.html#QUERIES-WITH-RECURSIVE"
+      }
+    ]
+  },
+  {
+    "id": "sql-transactions-locking",
+    "title": "Транзакции и блокировки — безопасно изменить остаток",
+    "terms": [
+      "Блок 14",
+      "транзакции",
+      "блокировки",
+      "COMMIT",
+      "ROLLBACK",
+      "FOR UPDATE"
+    ],
+    "context": "У товара осталось 5 единиц. Магазин начал списание, но заказ пришлось отменить.",
+    "summary": [
+      "BEGIN открывает транзакцию, COMMIT сохраняет изменения, ROLLBACK отменяет их.",
+      "Обновление строки блокирует конфликтующие изменения этой строки до завершения транзакции.",
+      "SELECT ... FOR UPDATE используют, когда строку нужно сначала прочитать и защитить от конфликтующих изменений."
+    ],
+    "takeaway": "Сначала определи, что должно сохраниться вместе. Держи блокировку только на время нужной работы.",
+    "example": "В транзакции списали 2 единицы, затем сделали ROLLBACK. Остаток снова 5.",
+    "visual": {
+      "caption": "Одна операция с двумя исходами",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "BEGIN",
+              "value": "Остаток до списания: 5",
+              "kind": "action"
+            },
+            {
+              "title": "UPDATE",
+              "value": "Внутри транзакции: 3",
+              "kind": "data"
+            },
+            {
+              "title": "ROLLBACK",
+              "value": "Списание отменено, остаток 5",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Два покупателя",
+        "text": "Если одна транзакция обновляет остаток, другая попытка обновить ту же строку обычно ждёт. После завершения первой результат зависит от операции и уровня изоляции."
+      }
+    ],
+    "interview": {
+      "question": "Когда нужен SELECT FOR UPDATE?",
+      "answer": "Он полезен, если в одной транзакции сначала читаю строку, принимаю решение, а потом меняю её и хочу защитить этот интервал от конфликтующих изменений. Блокировка держится до завершения транзакции."
+    },
+    "question": "Какой остаток увидит следующий запрос после ROLLBACK?",
+    "hint": "Вспомни значение перед BEGIN.",
+    "answer": "5. Изменение до 3 отменено.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример целиком в новом сеансе учебной базы PostgreSQL. Он создаёт временные объекты.",
+      "example": "BEGIN;\nCREATE TEMP TABLE sqlka_stock(product_id integer PRIMARY KEY, stock integer);\nINSERT INTO sqlka_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nUPDATE sqlka_stock SET stock = stock - 2 WHERE product_id = 42;\nROLLBACK;\nSELECT stock FROM sqlka_stock WHERE product_id = 42;\n-- Ожидается: 5.",
+      "question": "В sqlka_stock(product_id, stock) спиши 2 единицы товара № 42 в транзакции, зафиксируй и проверь остаток.",
+      "hint": "Замени ROLLBACK на COMMIT.",
+      "answer": "BEGIN;\nCREATE TEMP TABLE sqlka_stock(product_id integer PRIMARY KEY, stock integer);\nINSERT INTO sqlka_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nUPDATE sqlka_stock SET stock = stock - 2 WHERE product_id = 42;\nCOMMIT;\nSELECT stock FROM sqlka_stock WHERE product_id = 42;\n-- Ожидается: 3."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 14",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-functions-triggers",
+    "title": "Функции и триггеры — обработать вставку автоматически",
+    "terms": [
+      "Блок 15",
+      "функции",
+      "триггеры",
+      "CREATE FUNCTION",
+      "CREATE TRIGGER",
+      "BEFORE INSERT",
+      "NEW"
+    ],
+    "context": "При добавлении заказа магазин хочет хранить код в одном формате. Пробелы по краям и регистр приводим к общему виду.",
+    "summary": [
+      "Функцию можно вызвать явно. Триггер запускается по событию в таблице.",
+      "В BEFORE INSERT триггерная функция получает будущую строку как NEW.",
+      "Если функция меняет NEW и возвращает её, PostgreSQL вставляет изменённую строку."
+    ],
+    "takeaway": "Триггер задаёт событие, триггерная функция описывает действие.",
+    "example": "Вставка « msk-01 » запускает триггер, и в таблице сохраняется «MSK-01».",
+    "visual": {
+      "caption": "Код меняется до записи",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "INSERT",
+              "value": "« msk-01 »",
+              "kind": "action"
+            },
+            {
+              "title": "BEFORE INSERT",
+              "value": "UPPER(TRIM(NEW.code))",
+              "kind": "action"
+            },
+            {
+              "title": "Запись в таблице",
+              "value": "MSK-01",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Когда полезна явная обработка",
+        "text": "Триггер работает для всех записывающих клиентов. Если логика нужна только одному процессу, иногда проще видеть её явно в коде загрузки."
+      }
+    ],
+    "interview": {
+      "question": "Чем триггер отличается от функции?",
+      "answer": "Функцию обычно вызывают явно. Триггер привязывает вызов специальной функции к событию, например к вставке строки. В BEFORE INSERT я могу поправить NEW и вернуть изменённую строку."
+    },
+    "question": "Для чего в этом примере RETURN NEW?",
+    "hint": "Подумай, какую строку нужно передать на вставку.",
+    "answer": "Он передаёт PostgreSQL изменённую строку, которую нужно вставить.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример целиком в новом сеансе учебной базы PostgreSQL. Он создаёт временные объекты.",
+      "example": "CREATE TEMP TABLE sqlka_trigger_orders(code text);\nCREATE FUNCTION pg_temp.clean_code() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.code := UPPER(TRIM(NEW.code));\n    RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER clean_order_code BEFORE INSERT ON sqlka_trigger_orders\nFOR EACH ROW EXECUTE FUNCTION pg_temp.clean_code();\nINSERT INTO sqlka_trigger_orders VALUES (' msk-01 ') RETURNING code;\n-- Ожидается: MSK-01.",
+      "question": "В таблице sqlka_trigger_orders(code) уже настроен BEFORE INSERT, который применяет UPPER(TRIM(NEW.code)). Вставь « tver-02 » и сразу получи сохранённый код.",
+      "hint": "В конце INSERT добавь RETURNING code.",
+      "answer": "CREATE TEMP TABLE sqlka_trigger_orders(code text);\nCREATE FUNCTION pg_temp.clean_code() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.code := UPPER(TRIM(NEW.code));\n    RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER clean_order_code BEFORE INSERT ON sqlka_trigger_orders\nFOR EACH ROW EXECUTE FUNCTION pg_temp.clean_code();\nINSERT INTO sqlka_trigger_orders VALUES (' tver-02 ') RETURNING code;\n-- Ожидается: TVER-02."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 15",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/plpgsql-trigger.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-partition-pruning",
+    "title": "Партиционирование — по дате пропустить лишние месяцы",
+    "terms": [
+      "Блок 16",
+      "партиционирование",
+      "partition pruning",
+      "RANGE",
+      "EXPLAIN",
+      "tableoid"
+    ],
+    "context": "История заказов разбита на ноябрь и декабрь. Отчёт нужен за декабрь.",
+    "summary": [
+      "RANGE задаёт границы каждой части. Нижняя граница включается, верхняя исключается.",
+      "Условие по дате помогает PostgreSQL исключить ненужные партиции.",
+      "План запроса покажет, какие части выбраны. Индексы внутри партиций решают отдельную задачу поиска строк."
+    ],
+    "takeaway": "Фильтр по ключу разбиения помогает не читать неподходящие части таблицы.",
+    "example": "Для периода от 1 декабря до 1 января подойдёт декабрьская партиция. Ноябрь можно пропустить.",
+    "visual": {
+      "caption": "Отчёт за декабрь и две физические части",
+      "lanes": [
+        {
+          "label": "Запрос",
+          "steps": [
+            {
+              "title": "Дата заказа",
+              "value": "≥ 1 декабря и < 1 января",
+              "kind": "action"
+            },
+            {
+              "title": "Декабрь",
+              "value": "Читаем нужную часть",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Границы хранения",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "Ноябрь",
+              "value": "1 ноября → до 1 декабря",
+              "kind": "data"
+            },
+            {
+              "title": "Декабрь",
+              "value": "1 декабря → до 1 января",
+              "kind": "data"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Как проверить физическую часть",
+        "text": "В PostgreSQL столбец tableoid показывает, из какой физической таблицы пришла строка. Для проверки всего плана используй EXPLAIN."
+      }
+    ],
+    "interview": {
+      "question": "Что такое partition pruning?",
+      "answer": "Это исключение партиций, границы которых несовместимы с условиями запроса. Например, при отборе декабрьских заказов PostgreSQL может исключить ноябрьскую партицию и не читать её."
+    },
+    "question": "Попадает ли заказ от 1 января в декабрьскую партицию с TO ('2027-01-01')?",
+    "hint": "Вспомни, включается ли правая граница RANGE.",
+    "answer": "Нет. Верхняя граница 1 января исключается.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример целиком в новом сеансе учебной базы PostgreSQL. Он создаёт временные объекты.",
+      "example": "CREATE TEMP TABLE sqlka_part_orders(order_id integer, order_date date) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE sqlka_part_nov PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE sqlka_part_dec PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO sqlka_part_orders VALUES (101, '2026-11-30'), (102, '2026-12-01');\nSELECT order_id, tableoid::regclass AS source FROM sqlka_part_orders\nWHERE order_date >= DATE '2026-12-01' AND order_date < DATE '2027-01-01';\n-- Ожидается: 102 | sqlka_part_dec.",
+      "question": "Из sqlka_part_orders(order_id, order_date) выбери ноябрьские заказы, указав обе границы дат. Выведи номер и физическую таблицу через tableoid::regclass.",
+      "hint": "Нижняя граница ноября — 1 ноября, верхняя — 1 декабря.",
+      "answer": "CREATE TEMP TABLE sqlka_part_orders(order_id integer, order_date date) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE sqlka_part_nov PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE sqlka_part_dec PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO sqlka_part_orders VALUES (101, '2026-11-30'), (102, '2026-12-01');\nSELECT order_id, tableoid::regclass AS source FROM sqlka_part_orders\nWHERE order_date >= DATE '2026-11-01' AND order_date < DATE '2026-12-01';\n-- Ожидается: 101 | sqlka_part_nov."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 16",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-time-series",
+    "title": "Временные ряды — заполнить дни без продаж",
+    "terms": [
+      "Блок 17",
+      "временные ряды",
+      "generate_series",
+      "календарь",
+      "LEFT JOIN",
+      "пропуск"
+    ],
+    "context": "Продажи есть 1 и 3 декабря. Отчёту нужна строка на каждый день, включая 2 декабря.",
+    "summary": [
+      "Создай календарь нужного периода через generate_series.",
+      "Присоедини дневные итоги к календарю через LEFT JOIN.",
+      "Если пропуск гарантированно означает нулевые продажи, замени NULL на 0."
+    ],
+    "takeaway": "Сначала создай ось дат. Затем реши, что означает отсутствие данных.",
+    "example": "Выручка по дням: 100 ₽, 0 ₽ и 60 ₽. Ноль относится к дню без продаж.",
+    "visual": {
+      "caption": "Календарь удерживает пропущенный день",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "Итоги продаж",
+              "value": "1 декабря: 100 · 3 декабря: 60",
+              "kind": "data"
+            },
+            {
+              "title": "Календарь",
+              "value": "1, 2 и 3 декабря",
+              "kind": "action"
+            },
+            {
+              "title": "LEFT JOIN",
+              "value": "100 · 0 · 60 ₽",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что проверить перед заменой пропуска",
+        "text": "Если 2 декабря не загрузился источник, сумма неизвестна. В таком случае полезнее сохранить NULL и показать проблему с данными."
+      }
+    ],
+    "interview": {
+      "question": "Как заполнить пропущенные даты в отчёте?",
+      "answer": "Сгенерирую календарь и присоединю к нему подготовленные дневные итоги через LEFT JOIN. Заменю NULL на ноль, только если отсутствие строки по смыслу означает нулевую активность."
+    },
+    "question": "Источник не загрузил продажи за 2 декабря. Стоит ли считать выручку нулевой?",
+    "hint": "Этот пропуск говорит о данных, а не о фактическом числе покупок.",
+    "answer": "Нет. Выручка неизвестна до загрузки данных за этот день.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH daily(day, revenue) AS (VALUES (DATE '2026-12-01', 100), (DATE '2026-12-03', 60))\nSELECT g.day::date, COALESCE(d.revenue, 0) AS revenue\nFROM generate_series(TIMESTAMP '2026-12-01', TIMESTAMP '2026-12-03', INTERVAL '1 day') AS g(day)\nLEFT JOIN daily d ON d.day = g.day::date ORDER BY g.day;\n-- Ожидается: 100, 0, 60 по датам 1–3 декабря.",
+      "question": "В daily(day, revenue) есть продажи 1 и 3 декабря. Сформируй полный ряд с 1 по 4 декабря. Дни без продаж показывай как 0.",
+      "hint": "В generate_series измени конец периода на 4 декабря.",
+      "answer": "WITH daily(day, revenue) AS (VALUES (DATE '2026-12-01', 100), (DATE '2026-12-03', 60))\nSELECT g.day::date, COALESCE(d.revenue, 0) AS revenue\nFROM generate_series(TIMESTAMP '2026-12-01', TIMESTAMP '2026-12-04', INTERVAL '1 day') AS g(day)\nLEFT JOIN daily d ON d.day = g.day::date ORDER BY g.day;\n-- Ожидается: 100, 0, 60, 0 по датам 1–4 декабря."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 17",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/functions-srf.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-cohorts",
+    "title": "Когорты — удержание через месяц после регистрации",
+    "terms": [
+      "Блок 18",
+      "когортный анализ",
+      "retention",
+      "удержание",
+      "COUNT DISTINCT"
+    ],
+    "context": "Два клиента зарегистрировались в декабре. В январе один из них совершил два действия.",
+    "summary": [
+      "Когорта объединяет клиентов по общему стартовому событию и периоду, здесь — по месяцу регистрации.",
+      "Удержание первого месяца сравнивает число вернувшихся уникальных клиентов с исходным размером когорты.",
+      "Для корректного сравнения нужны когорты, у которых сопоставимые периоды уже прошли."
+    ],
+    "takeaway": "Два события одного клиента — один вернувшийся клиент.",
+    "example": "В январе вернулась Анна. Она действовала дважды, но удержание декабря — 1 из 2, то есть 50%.",
+    "visual": {
+      "caption": "Из двух событий получаем одного клиента",
+      "lanes": [
+        {
+          "label": "Декабрьская когорта",
+          "steps": [
+            {
+              "title": "Зарегистрировались",
+              "value": "Анна и Олег · 2 клиента",
+              "kind": "data"
+            },
+            {
+              "title": "Январские действия",
+              "value": "Анна дважды · Олег 0",
+              "kind": "action"
+            },
+            {
+              "title": "Удержание",
+              "value": "1 / 2 = 50%",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что считать возвращением",
+        "text": "Заранее выбери событие активности и трактовку месяца. В примере считаем любое событие в следующем календарном месяце."
+      }
+    ],
+    "interview": {
+      "question": "Как посчитать retention по когортам?",
+      "answer": "Сгруппирую пользователей по месяцу регистрации и сохраню исходный размер каждой когорты. Для нужного месяца посчитаю уникальных активных пользователей из когорты и разделю на её размер."
+    },
+    "question": "Анна выполнила два действия, Олег — ни одного. Сколько уникальных клиентов вернулось?",
+    "hint": "Мы считаем людей, а не события.",
+    "answer": "Один клиент. Размер когорты — два, удержание — 50%.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH december_users(user_id) AS (VALUES (7), (8)),\nevents(user_id, event_date) AS (VALUES\n    (7, DATE '2027-01-05'), (7, DATE '2027-01-10'), (8, DATE '2027-02-01'))\nSELECT COUNT(DISTINCT u.user_id) AS cohort_size, COUNT(DISTINCT e.user_id) AS returned,\n       ROUND(100.0 * COUNT(DISTINCT e.user_id) / NULLIF(COUNT(DISTINCT u.user_id), 0), 1) AS retention_pct\nFROM december_users u\nLEFT JOIN events e ON e.user_id = u.user_id\n    AND e.event_date >= DATE '2027-01-01' AND e.event_date < DATE '2027-02-01';\n-- Ожидается: 2 | 1 | 50.0.",
+      "question": "В december_users(user_id) есть участники декабрьской когорты. В events(user_id, event_date) есть активности. Покажи сколько уникальных участников когорты активно в январе 2027.",
+      "hint": "Отбери январь и считай DISTINCT по user_id.",
+      "answer": "WITH december_users(user_id) AS (VALUES (7), (8)),\nevents(user_id, event_date) AS (VALUES\n    (7, DATE '2027-01-05'), (7, DATE '2027-01-10'), (8, DATE '2027-02-01'))\nSELECT COUNT(DISTINCT u.user_id) AS returned\nFROM december_users u JOIN events e USING (user_id)\nWHERE e.event_date >= DATE '2027-01-01' AND e.event_date < DATE '2027-02-01';\n-- Ожидается: 1."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 18",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES"
+      }
+    ]
+  },
+  {
+    "id": "sql-analyst-case",
+    "title": "Аналитический кейс — выручка за вычетом возвратов",
+    "terms": [
+      "Блок 19",
+      "кейс аналитика",
+      "выручка",
+      "гранулярность",
+      "дубли",
+      "LEFT JOIN"
+    ],
+    "context": "Финансам нужна чистая выручка по заказам. Один заказ может иметь несколько частичных возвратов.",
+    "summary": [
+      "Сначала уточни, что означает одна строка результата и как определена метрика.",
+      "Сложи возвраты до уровня заказа, затем присоедини их к заказам.",
+      "Сверь число строк и ожидаемую сумму на маленьком наборе данных."
+    ],
+    "takeaway": "Перед JOIN приведи обе стороны к уровню заказа, если хочешь сохранить одну строку на заказ.",
+    "example": "Заказ № 101 стоил 1 000 ₽. После возвратов 100 и 200 ₽ остаётся 700 ₽. Заказ № 102 на 600 ₽ возвратов не имеет.",
+    "visual": {
+      "caption": "У заказа № 101 два частичных возврата",
+      "lanes": [
+        {
+          "label": "",
+          "steps": [
+            {
+              "title": "Возвраты",
+              "value": "100 ₽ и 200 ₽",
+              "kind": "data"
+            },
+            {
+              "title": "SUM на заказ",
+              "value": "Возвращено 300 ₽",
+              "kind": "action"
+            },
+            {
+              "title": "Чистая выручка",
+              "value": "1 000 − 300 = 700 ₽",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что удвоится при прямом JOIN",
+        "text": "Если соединить заказ с двумя сырыми строками возвратов, сумма заказа будет в обеих строках. SUM(order_amount) посчитает её дважды."
+      }
+    ],
+    "interview": {
+      "question": "Как избежать удвоения выручки при JOIN с возвратами?",
+      "answer": "Сначала проверю, что означает строка в каждой таблице. Суммирую частичные возвраты по order_id, затем присоединю один итог на заказ и сверю количество строк и сумму."
+    },
+    "question": "Сколько строк даст прямой JOIN для заказа № 101 с двумя возвратами?",
+    "hint": "Каждая запись возврата найдёт тот же заказ.",
+    "answer": "Две строки. Сумма исходного заказа окажется в каждой.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, amount) AS (VALUES (101, 1000), (102, 600)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200)),\nrefunds_by_order AS (SELECT order_id, SUM(amount) AS total_refunded FROM refunds GROUP BY order_id)\nSELECT o.order_id, o.amount - COALESCE(r.total_refunded, 0) AS net\nFROM orders o LEFT JOIN refunds_by_order r USING (order_id) ORDER BY o.order_id;\n-- Ожидается: 101 | 700; 102 | 600.",
+      "question": "Есть orders(order_id, amount) и агрегированный refunds_by_order(order_id, total_refunded). Посчитай общую выручку за вычетом возвратов. Заказ без возвратов должен учитываться полностью.",
+      "hint": "Используй LEFT JOIN, замену NULL и SUM чистых сумм.",
+      "answer": "WITH orders(order_id, amount) AS (VALUES (101, 1000), (102, 600)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200)),\nrefunds_by_order AS (SELECT order_id, SUM(amount) AS total_refunded FROM refunds GROUP BY order_id)\nSELECT SUM(o.amount - COALESCE(r.total_refunded, 0)) AS net_revenue\nFROM orders o LEFT JOIN refunds_by_order r USING (order_id);\n-- Ожидается: 1300."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 19",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/queries-table-expressions.html"
+      }
+    ]
+  },
+  {
+    "id": "sql-interview-top",
+    "title": "Задача с интервью — два лучших заказа в каждом городе",
+    "terms": [
+      "Блок 20",
+      "SQL-интервью",
+      "топ N",
+      "ROW_NUMBER",
+      "DENSE_RANK",
+      "ничья"
+    ],
+    "context": "Нужно показать по два самых дорогих заказа на город. В Казани два заказа по 900 ₽, и один на 1 200 ₽.",
+    "summary": [
+      "Уточни правило для равных сумм. В примере нужно ровно две строки, если заказов достаточно.",
+      "ROW_NUMBER нумерует заказы отдельно по городу. При равной сумме выбираем меньший номер заказа.",
+      "Фильтр rn <= 2 ставим во внешнем SELECT после расчёта окна."
+    ],
+    "takeaway": "Условия задачи определяют выбор между ROW_NUMBER и рангом с одинаковыми местами.",
+    "example": "Для Казани выбираем № 102 на 1 200 ₽ и № 101 на 900 ₽. № 103 на 900 ₽ проигрывает по номеру. Для Твери остаётся единственный заказ.",
+    "visual": {
+      "caption": "Ровно два заказа на город",
+      "lanes": [
+        {
+          "label": "Казань",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "№ 102 · 1 200 ₽",
+              "value": "rn = 1 · берём",
+              "kind": "result"
+            },
+            {
+              "title": "№ 101 · 900 ₽",
+              "value": "rn = 2 · берём",
+              "kind": "result"
+            },
+            {
+              "title": "№ 103 · 900 ₽",
+              "value": "rn = 3 · исключаем",
+              "kind": "issue"
+            }
+          ]
+        },
+        {
+          "label": "Тверь",
+          "parallel": true,
+          "steps": [
+            {
+              "title": "№ 104 · 600 ₽",
+              "value": "rn = 1 · берём",
+              "kind": "result"
+            },
+            {
+              "title": "Всего один заказ",
+              "value": "Добавлять вторую строку не нужно",
+              "kind": "data"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Если включаем все ничьи",
+        "text": "Для двух разных уровней выручки можно использовать DENSE_RANK() по сумме без order_id в порядке окна. Порядок отображения равных строк можно задать отдельно."
+      }
+    ],
+    "interview": {
+      "question": "Как получить топ-2 заказа по каждому городу?",
+      "answer": "Уточню, нужны ровно две строки или включаются все заказы с равной суммой. Для двух строк пронумерую заказы через ROW_NUMBER по городу, отсортирую по сумме и номеру, затем оставлю rn <= 2."
+    },
+    "question": "Почему из двух заказов по 900 ₽ выбран № 101?",
+    "hint": "Вспомни второй столбец в ORDER BY окна.",
+    "answer": "При равной сумме сортируем по order_id по возрастанию, поэтому 101 идёт раньше 103.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни весь запрос целиком. Исходные строки уже включены в WITH.",
+      "example": "WITH orders(order_id, city, amount) AS (VALUES\n    (101, 'Казань', 900), (102, 'Казань', 1200), (103, 'Казань', 900), (104, 'Тверь', 600))\nSELECT city, order_id FROM (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY city ORDER BY amount DESC, order_id) AS rn\n    FROM orders\n) ranked WHERE rn <= 2 ORDER BY city, rn, order_id;\n-- Ожидается: Казань | 102; Казань | 101; Тверь | 104.",
+      "question": "Из orders(order_id, city, amount) верни заказы из первых двух разных уровней суммы каждого города. Сохрани все заказы с равной суммой. Вывод отсортируй по городу, рангу и номеру заказа.",
+      "hint": "Используй DENSE_RANK только по amount внутри города. order_id оставь для сортировки готового результата.",
+      "answer": "WITH orders(order_id, city, amount) AS (VALUES\n    (101, 'Казань', 900), (102, 'Казань', 1200), (103, 'Казань', 900), (104, 'Тверь', 600))\nSELECT city, order_id FROM (\n    SELECT *, DENSE_RANK() OVER (PARTITION BY city ORDER BY amount DESC) AS rn\n    FROM orders\n) ranked WHERE rn <= 2 ORDER BY city, rn, order_id;\n-- Ожидается: Казань | 102; Казань | 101; Казань | 103; Тверь | 104."
+    },
+    "sources": [
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Практикум SQL с нуля · блок 20",
+        "url": "https://sqlka.ru/courses/sql"
+      },
+      {
+        "section": "SQLka · SQL с нуля",
+        "title": "Документация PostgreSQL",
+        "url": "https://www.postgresql.org/docs/current/functions-window.html"
+      }
+    ]
   }
 ]
