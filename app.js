@@ -49,6 +49,54 @@ function renderExampleTable({ caption, columns, rows }) {
   return wrapper;
 }
 
+function renderVisual({ caption, lanes }) {
+  const figure = document.createElement('figure');
+  figure.className = 'study-visual';
+  figure.append(element('figcaption', caption));
+
+  for (const { label, steps, parallel } of lanes) {
+    const lane = document.createElement('div');
+    lane.className = 'visual-lane';
+    if (label) {
+      const heading = element('p', label);
+      heading.className = 'visual-lane-label';
+      lane.append(heading);
+    }
+
+    const flow = document.createElement('ol');
+    flow.className = parallel ? 'visual-flow visual-flow-parallel' : 'visual-flow';
+    for (const { title, value, kind = 'action' } of steps) {
+      const step = document.createElement('li');
+      step.className = 'visual-step';
+      step.dataset.kind = kind;
+      const icon = element('span', { data: '▤', file: '▱', action: '↳', result: '✓', issue: '!' }[kind]);
+      icon.className = 'visual-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      step.append(icon, element('strong', title), element('span', value));
+      flow.append(step);
+    }
+    lane.append(flow);
+    figure.append(lane);
+  }
+  return figure;
+}
+
+function renderInterview({ question, answer }, quiz) {
+  const section = document.createElement('section');
+  section.className = 'interview';
+  const prompt = element('p', question);
+  prompt.className = 'interview-question';
+  const response = quiz ? disclosure('Показать ответ для собеседования', answer) : element('p', answer);
+  response.className = 'interview-answer';
+  section.append(element('h3', 'На собеседовании'), prompt, response);
+  if (!quiz) {
+    const cue = element('p', 'В тетрадь · вопрос зелёной, ответ синей.');
+    cue.className = 'interview-notebook';
+    section.append(cue);
+  }
+  return section;
+}
+
 function renderCard(card, quiz) {
   const article = document.createElement('article');
   article.append(element('h2', card.title));
@@ -61,6 +109,8 @@ function renderCard(card, quiz) {
       disclosure('Показать ответ', card.answer),
     );
   } else {
+    if (card.visual) article.append(renderVisual(card.visual));
+
     if (card.context) {
       article.append(element('h3', 'Зачем это нужно'), element('p', card.context));
     }
@@ -84,13 +134,15 @@ function renderCard(card, quiz) {
       article.append(renderExampleTable(table));
     }
 
-    if (card.diagram) {
+    if (card.diagram && !card.visual) {
       article.append(element('h3', 'Схема'), element('p', card.diagram));
     }
 
     const details = renderDetails(card);
     if (details) article.append(details);
   }
+
+  if (card.interview) article.append(renderInterview(card.interview, quiz));
 
   if (card.practice) {
     const { dialect, setup, example, question, hint, answer } = card.practice;
