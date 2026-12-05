@@ -29,6 +29,26 @@ function renderDetails(card) {
   return details;
 }
 
+function renderExampleTable({ caption, columns, rows }) {
+  const table = document.createElement('table');
+  table.append(element('caption', caption));
+  const header = table.createTHead().insertRow();
+  for (const column of columns) {
+    const cell = element('th', column);
+    cell.scope = 'col';
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    row.append(...values.map(value => element('td', value)));
+  }
+  const wrapper = document.createElement('div');
+  wrapper.className = 'example-table';
+  wrapper.append(table);
+  return wrapper;
+}
+
 function renderCard(card, quiz) {
   const article = document.createElement('article');
   article.append(element('h2', card.title));
@@ -60,6 +80,9 @@ function renderCard(card, quiz) {
     const example = element('p', card.example);
     example.className = 'example';
     article.append(element('h3', 'Пример'), example);
+    for (const table of card.tables ?? []) {
+      article.append(renderExampleTable(table));
+    }
 
     if (card.diagram) {
       article.append(element('h3', 'Схема'), element('p', card.diagram));
