@@ -317,7 +317,9 @@
       "INCLUDE",
       "Key Lookup",
       "PostgreSQL",
-      "CLUSTER"
+      "CLUSTER",
+      "кластерный индекс PostgreSQL",
+      "PRIMARY KEY"
     ],
     "context": "В SQL Server заказы хранятся в таблице с кластерным индексом по order_id. Из 100 000 заказов только 10 принадлежат клиенту № 42. Для отчёта нужны суммы этих десяти заказов.",
     "summary": [
@@ -350,8 +352,12 @@
         "text": "Сравни фактические планы и logical reads при SET STATISTICS IO ON. Ищи переход от Clustered Index Scan к Index Seek без Key Lookup. Число логических чтений показывает обращения к страницам, а время выполнения измеряй отдельно."
       },
       {
-        "title": "Как ответить про PostgreSQL",
-        "text": "В PostgreSQL обычные индексы хранятся отдельно от таблицы. Команда CLUSTER разово перестраивает таблицу по индексу. При последующих изменениях этот порядок автоматически не поддерживается."
+        "title": "В PostgreSQL есть кластерный индекс?",
+        "text": "Нет, в PostgreSQL нет кластерного индекса в смысле SQL Server. Индексы хранятся отдельно от строк таблицы. Команда CLUSTER разово упорядочивает строки по существующему индексу. При новых вставках и обновлениях PostgreSQL не поддерживает этот физический порядок автоматически."
+      },
+      {
+        "title": "А если объявить PRIMARY KEY?",
+        "text": "В PostgreSQL PRIMARY KEY обычно создаёт уникальный B-tree и запрещает NULL в ключе. Если добавить заказы № 10 и 30, а затем № 20, индекс позволит найти заказ № 20, но сама строка не обязана оказаться между № 10 и 30. Для гарантированной сортировки результата нужен ORDER BY."
       }
     ],
     "diagram": "Поиск по клиенту № 42 → диапазон ключей customer_id → суммы из INCLUDE",
@@ -413,6 +419,16 @@
         "section": "Онлайн-курс",
         "title": "PostgreSQL · CLUSTER",
         "url": "https://www.postgresql.org/docs/18/sql-cluster.html"
+      },
+      {
+        "section": "Онлайн-курс",
+        "title": "PostgreSQL · Хранение индексов отдельно от таблицы",
+        "url": "https://www.postgresql.org/docs/current/indexes-index-only-scans.html"
+      },
+      {
+        "section": "Онлайн-курс",
+        "title": "PostgreSQL · Первичные ключи",
+        "url": "https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-PRIMARY-KEYS"
       }
     ]
   },
