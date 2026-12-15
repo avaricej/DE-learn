@@ -148,6 +148,12 @@ function renderCard(card, quiz, mockOnly = false) {
   }
 
   if (card.interview) article.append(renderInterview(card.interview, quiz));
+  if (card.dbMock?.length) {
+    const additional = card.dbMock.filter(item => !item.useInterview);
+    if (additional.length) renderFollowups(article, { followups: additional }, quiz, 'Мок БД');
+    const main = card.dbMock.find(item => item.useInterview);
+    if (main) article.append(disclosure('Что уточнить на собеседовании', main.note));
+  }
   if (card.followups?.length) renderFollowups(article, card, quiz);
 
   if (card.practice) {
@@ -170,16 +176,18 @@ function renderCard(card, quiz, mockOnly = false) {
   return article;
 }
 
-function renderFollowups(article, card, quiz) {
+function renderFollowups(article, card, quiz, title = 'Мок SQL') {
   const review = element('section');
   review.className = 'interview';
-  review.append(element('h3', 'Мок SQL'));
-  for (const { question, answer, sql } of card.followups) {
+  review.append(element('h3', title));
+  for (const { question, answer, sql, note } of card.followups) {
     const prompt = element('p', question);
     prompt.className = 'interview-question';
     const solution = element('div');
     solution.className = 'interview-answer';
-    solution.append(element('p', answer), disclosure('SQL и результат', sql, 'pre'));
+    solution.append(element('p', answer));
+    if (note) solution.append(disclosure('Что уточнить на собеседовании', note));
+    if (sql) solution.append(disclosure('SQL и результат', sql, 'pre'));
     if (quiz) {
       const hidden = element('details');
       hidden.append(element('summary', 'Показать ответ'), solution);
@@ -214,28 +222,49 @@ async function start() {
   const response = await fetch('./cards.json');
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
+  const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
+    card, ...item, ...(item.useInterview ? card.interview : {})
+  }))).sort((a, b) => a.n - b.n);
 
   function render() {
     const selected = cards.find(card => card.id === topic.value);
     const quiz = document.querySelector('input[name="mode"]:checked').value === 'quiz';
+    if (section.value === 'Мок БД') {
+      const item = dbQuestions.find(q => String(q.n) === topic.value);
+      results.replaceChildren();
+      if (!item) return;
+      const article = document.createElement('article');
+      renderFollowups(article, { followups: [item] }, quiz, 'Мок БД · ' + item.n + ' из ' + dbQuestions.length);
+      renderSources(article, item.card);
+      results.append(article);
+      return;
+    }
     results.replaceChildren(...(selected ? [renderCard(selected, quiz, section.value === 'Мок SQL')] : []));
   }
 
   function filterTopics() {
     const query = search.value.trim().toLocaleLowerCase('ru');
     const previous = topic.value;
-    const matches = cards.filter(card => {
-      const questions = (card.followups ?? []).map(item => item.question);
+    const dbMode = section.value === 'Мок БД';
+    const matches = dbMode ? dbQuestions.filter(item =>
+      [item.question, ...item.card.terms].join(' ').toLocaleLowerCase('ru').includes(query)
+    ) : cards.filter(card => {
+      const questions = [...(card.followups ?? []), ...(card.dbMock ?? [])].map(item => item.question);
       const terms = [card.title, card.mockTitle, card.interview?.question, ...card.terms, ...questions].join(' ').toLocaleLowerCase('ru');
       return terms.includes(query) &&
         (!section.value || card.sources.some(source => source.section === section.value));
     });
     topic.replaceChildren(...matches.map(card => {
+      if (dbMode) {
+        const option = element('option', card.n + '. ' + card.question);
+        option.value = String(card.n);
+        return option;
+      }
       const option = element('option', section.value === 'Мок SQL' && card.mockTitle ? card.mockTitle : card.title);
       option.value = card.id;
       return option;
     }));
-    if (matches.some(card => card.id === previous)) topic.value = previous;
+    if (matches.some(card => (dbMode ? String(card.n) : card.id) === previous)) topic.value = previous;
     topic.disabled = matches.length === 0;
     status.textContent = matches.length ? '' : 'По этому запросу в выбранном разделе карточек нет.';
     render();
