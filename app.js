@@ -97,9 +97,14 @@ function renderInterview({ question, answer }, quiz) {
   return section;
 }
 
-function renderCard(card, quiz) {
+function renderCard(card, quiz, mockOnly = false) {
   const article = document.createElement('article');
-  article.append(element('h2', card.title));
+  article.append(element('h2', mockOnly && card.mockTitle ? card.mockTitle : card.title));
+  if (mockOnly && card.followups?.length) {
+    renderFollowups(article, card, quiz);
+    renderSources(article, card);
+    return article;
+  }
 
   if (quiz) {
     article.append(
@@ -143,6 +148,7 @@ function renderCard(card, quiz) {
   }
 
   if (card.interview) article.append(renderInterview(card.interview, quiz));
+  if (card.followups?.length) renderFollowups(article, card, quiz);
 
   if (card.practice) {
     const { dialect, setup, example, question, hint, answer } = card.practice;
@@ -160,6 +166,32 @@ function renderCard(card, quiz) {
     }
   }
 
+  renderSources(article, card);
+  return article;
+}
+
+function renderFollowups(article, card, quiz) {
+  const review = element('section');
+  review.className = 'interview';
+  review.append(element('h3', 'Мок SQL'));
+  for (const { question, answer, sql } of card.followups) {
+    const prompt = element('p', question);
+    prompt.className = 'interview-question';
+    const solution = element('div');
+    solution.className = 'interview-answer';
+    solution.append(element('p', answer), disclosure('SQL и результат', sql, 'pre'));
+    if (quiz) {
+      const hidden = element('details');
+      hidden.append(element('summary', 'Показать ответ'), solution);
+      review.append(prompt, hidden);
+    } else {
+      review.append(prompt, solution);
+    }
+  }
+  article.append(review);
+}
+
+function renderSources(article, card) {
   const sources = document.createElement('ul');
   for (const source of card.sources) {
     const item = document.createElement('li');
@@ -176,7 +208,6 @@ function renderCard(card, quiz) {
   const references = document.createElement('details');
   references.append(element('summary', 'Источники'), sources);
   article.append(references);
-  return article;
 }
 
 async function start() {
@@ -187,19 +218,20 @@ async function start() {
   function render() {
     const selected = cards.find(card => card.id === topic.value);
     const quiz = document.querySelector('input[name="mode"]:checked').value === 'quiz';
-    results.replaceChildren(...(selected ? [renderCard(selected, quiz)] : []));
+    results.replaceChildren(...(selected ? [renderCard(selected, quiz, section.value === 'Мок SQL')] : []));
   }
 
   function filterTopics() {
     const query = search.value.trim().toLocaleLowerCase('ru');
     const previous = topic.value;
     const matches = cards.filter(card => {
-      const terms = [card.title, ...card.terms].join(' ').toLocaleLowerCase('ru');
+      const questions = (card.followups ?? []).map(item => item.question);
+      const terms = [card.title, card.mockTitle, card.interview?.question, ...card.terms, ...questions].join(' ').toLocaleLowerCase('ru');
       return terms.includes(query) &&
         (!section.value || card.sources.some(source => source.section === section.value));
     });
     topic.replaceChildren(...matches.map(card => {
-      const option = element('option', card.title);
+      const option = element('option', section.value === 'Мок SQL' && card.mockTitle ? card.mockTitle : card.title);
       option.value = card.id;
       return option;
     }));
