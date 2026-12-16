@@ -81,7 +81,72 @@ function renderVisual({ caption, lanes }) {
   return figure;
 }
 
-function renderInterview({ question, answer }, quiz) {
+function formatCode(text, lang) {
+  const code = document.createElement('code');
+  if (!/sql|postgres/i.test(lang)) {
+    code.textContent = text;
+    return code;
+  }
+  const tokens = /--[^\n]*|'(?:''|[^'])*'|"(?:""|[^"])*"|\b(?:select|from|where|and|or|not|exists|in|between|is|null|as|on|with|recursive|group|order|by|limit|having|join|left|right|full|inner|outer|cross|using|over|partition|rows|preceding|following|unbounded|current|row|asc|desc|distinct|union|all|except|intersect|case|when|then|else|end|values|create|table|temp|index|insert|into|delete|update|set|returning|begin|commit|rollback|explain|analyze|filter|window|interval|date|timestamp|true|false)\b|\b\d+(?:\.\d+)?\b/gi;
+  let offset = 0;
+  for (const match of text.matchAll(tokens)) {
+    const token = match[0];
+    const span = element('span', token);
+    span.className = token.startsWith('--') ? 'sql-comment'
+      : /^['"0-9]/.test(token) ? 'sql-value' : 'sql-keyword';
+    code.append(text.slice(offset, match.index), span);
+    offset = match.index + token.length;
+  }
+  code.append(text.slice(offset));
+  return code;
+}
+
+function codePanel(text, lang, result) {
+  const panel = element('div');
+  panel.className = 'code-panel';
+  const bar = element('div');
+  bar.className = 'code-bar';
+  const pre = element('pre');
+  pre.append(formatCode(text, lang));
+  const copy = element('button', 'Копировать');
+  copy.type = 'button';
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = 'Скопировано';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      copy.textContent = 'Код выделен';
+    }
+    setTimeout(() => { copy.textContent = 'Копировать'; }, 2000);
+  });
+  bar.append(element('span', lang), copy);
+  panel.append(bar, pre);
+  if (result) panel.append(element('p', result));
+  return panel;
+}
+
+function appendExamples(parent, examples, practice, expanded = true) {
+  for (const item of examples ?? []) {
+    const text = item.practiceExample ? practice.example : item.code;
+    const demo = element('details');
+    demo.className = 'code-example';
+    demo.open = expanded;
+    demo.append(element('summary', item.title));
+    if (item.practiceExample && practice.setup) {
+      demo.append(element('p', practice.setup));
+    }
+    demo.append(codePanel(text, item.lang, item.result));
+    parent.append(demo);
+  }
+}
+
+function renderInterview(card, quiz) {
+  const { question, answer, examples } = card.interview;
   const section = document.createElement('section');
   section.className = 'interview';
   const prompt = element('p', question);
@@ -89,6 +154,7 @@ function renderInterview({ question, answer }, quiz) {
   const response = quiz ? disclosure('Показать ответ для собеседования', answer) : element('p', answer);
   response.className = 'interview-answer';
   section.append(element('h3', 'На собеседовании'), prompt, response);
+  appendExamples(quiz ? response : section, examples, card.practice);
   if (!quiz) {
     const cue = element('p', 'В тетрадь · вопрос зелёной, ответ синей.');
     cue.className = 'interview-notebook';
@@ -107,11 +173,13 @@ function renderCard(card, quiz, mockOnly = false) {
   }
 
   if (quiz) {
+    const solution = disclosure('Показать ответ', card.answer);
+    appendExamples(solution, card.examples ?? card.interview?.examples, card.practice);
     article.append(
       element('h3', 'Вопрос'),
       element('p', card.question),
       disclosure('Показать подсказку', card.hint),
-      disclosure('Показать ответ', card.answer),
+      solution,
     );
   } else {
     if (card.visual) article.append(renderVisual(card.visual));
@@ -147,7 +215,7 @@ function renderCard(card, quiz, mockOnly = false) {
     if (details) article.append(details);
   }
 
-  if (card.interview) article.append(renderInterview(card.interview, quiz));
+  if (card.interview) article.append(renderInterview(card, quiz));
   if (card.dbMock?.length) {
     const additional = card.dbMock.filter(item => !item.useInterview);
     if (additional.length) renderFollowups(article, { followups: additional }, quiz, 'Мок БД');
@@ -157,17 +225,25 @@ function renderCard(card, quiz, mockOnly = false) {
   if (card.followups?.length) renderFollowups(article, card, quiz);
 
   if (card.practice) {
-    const { dialect, setup, example, question, hint, answer } = card.practice;
+    const { dialect, setup, example, question, hint, answer, explanation } = card.practice;
     if (quiz) {
+      const solution = element('details');
+      solution.append(element('summary', 'Ответ на практику'), codePanel(answer, dialect, explanation));
       article.append(
         element('h3', 'Практика · ' + dialect),
         element('p', question),
         disclosure('Подсказка к практике', hint),
-        disclosure('Ответ на практику', answer, 'pre'),
+        solution,
       );
     } else {
-      const practice = disclosure('Практика · ' + dialect, example, 'pre');
-      if (setup) practice.insertBefore(element('p', setup), practice.lastChild);
+      const practice = element('details');
+      practice.append(element('summary', 'Практика · ' + dialect));
+      if (card.interview?.examples?.some(item => item.practiceExample)) {
+        practice.append(element('p', question), codePanel(answer, dialect, explanation));
+      } else {
+        if (setup) practice.append(element('p', setup));
+        practice.append(codePanel(example, dialect));
+      }
       article.append(practice);
     }
   }
@@ -180,14 +256,15 @@ function renderFollowups(article, card, quiz, title = 'Мок SQL') {
   const review = element('section');
   review.className = 'interview';
   review.append(element('h3', title));
-  for (const { question, answer, sql, note } of card.followups) {
+  for (const { question, answer, examples, sql, note, card: source } of card.followups) {
     const prompt = element('p', question);
     prompt.className = 'interview-question';
     const solution = element('div');
     solution.className = 'interview-answer';
     solution.append(element('p', answer));
+    const demos = examples ?? (sql ? [{ title: 'SQL и результат', lang: 'PostgreSQL', code: sql }] : []);
+    appendExamples(solution, demos, source?.practice ?? card.practice, quiz || title !== 'Мок БД');
     if (note) solution.append(disclosure('Что уточнить на собеседовании', note));
-    if (sql) solution.append(disclosure('SQL и результат', sql, 'pre'));
     if (quiz) {
       const hidden = element('details');
       hidden.append(element('summary', 'Показать ответ'), solution);
@@ -219,7 +296,7 @@ function renderSources(article, card) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json');
+  const response = await fetch('./cards.json?v=examples', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({

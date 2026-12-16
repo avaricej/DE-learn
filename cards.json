@@ -80,8 +80,24 @@
     },
     "interview": {
       "question": "Чем OLTP отличается от OLAP?",
-      "answer": "OLTP обслуживает текущие операции, например сохраняет заказ или показывает его статус. OLAP анализирует множество записей, например считает выручку за месяц."
-    }
+      "answer": "OLTP обслуживает текущие операции, например сохраняет заказ или показывает его статус. OLAP анализирует множество записей, например считает выручку за месяц.",
+      "examples": [
+        {
+          "title": "Один заказ и итог месяца",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE purchases(id int, amount int, day date);\n-- OLTP. Магазин регистрирует покупку.\nINSERT INTO purchases VALUES (314, 1500, '2026-12-05');\nINSERT INTO purchases VALUES (315, 700, '2026-12-12');\n\n-- OLAP. Аналитик суммирует продажи за декабрь.\nSELECT SUM(amount) FROM purchases\nWHERE day >= DATE '2026-12-01' AND day < DATE '2027-01-01';",
+          "result": "В отчёт попадут оба заказа, всего 2 200 ₽. Отдельные вставки показывают работу магазина, а запрос с SUM — расчёт по накопленным данным."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Возвраты по регионам",
+        "lang": "PostgreSQL",
+        "code": "WITH refunds(region, day) AS (VALUES\n  ('Север', DATE '2026-01-08'), ('Юг', DATE '2026-02-01'),\n  ('Север', DATE '2026-03-02'), ('Юг', DATE '2025-12-31')\n)\nSELECT region, COUNT(*) AS returns\nFROM refunds\nWHERE day >= DATE '2026-01-01' AND day < DATE '2027-01-01'\nGROUP BY region ORDER BY returns DESC;",
+        "result": "Север — 2 возврата, Юг — 1. Это аналитический запрос OLAP. Возврат за 2025 год в расчёт не входит."
+      }
+    ]
   },
   {
     "id": "indexes",
@@ -127,7 +143,8 @@
       "example": "CREATE TEMP TABLE orders_index_demo (\n    order_id integer NOT NULL,\n    customer_id integer NOT NULL,\n    status text NOT NULL\n);\n\nINSERT INTO orders_index_demo VALUES\n    (314, 7, 'in_transit'), (315, 7, 'created');\n\nCREATE INDEX orders_status_idx ON orders_index_demo (status);\n\n-- Пример запроса, под который создаётся индекс:\nSELECT order_id FROM orders_index_demo WHERE status = 'in_transit';\n-- Результат: 314.",
       "question": "В созданной таблице orders_index_demo часто ищут по customer_id. Напиши SQL для создания индекса orders_customer_id_idx.",
       "hint": "После CREATE INDEX укажи имя индекса. После ON укажи таблицу и столбец в скобках.",
-      "answer": "CREATE INDEX orders_customer_id_idx\nON orders_index_demo (customer_id);"
+      "answer": "CREATE INDEX orders_customer_id_idx\nON orders_index_demo (customer_id);",
+      "explanation": "Индекс хранит ключ customer_id. Запросы по клиенту смогут искать его заказы по этому ключу. На двух строках планировщик вправе прочитать таблицу целиком."
     },
     "question": "На складе 10 000 товаров, из них 25 закончились. База хранит остаток каждого товара. Для какого запроса скорее пригодится индекс по остатку: найти закончившиеся товары или вывести все товары в наличии? Почему?",
     "hint": "Для каждого запроса прикинь, какую долю таблицы нужно прочитать.",
@@ -199,13 +216,29 @@
     },
     "interview": {
       "question": "Что такое индекс, когда его применять и какие бывают виды?",
-      "answer": "Индекс — дополнительная структура, которая помогает находить нужные строки без полного перебора таблицы. В PostgreSQL B-tree подходит для равенства и диапазонов, GIN — для поиска элементов массивов и проверок вхождения в JSONB, BRIN — для больших таблиц, где значения связаны с физическим порядком строк. Индексы занимают место и требуют обслуживания при записи."
+      "answer": "Индекс — дополнительная структура, которая помогает находить нужные строки без полного перебора таблицы. В PostgreSQL B-tree подходит для равенства и диапазонов, GIN — для поиска элементов массивов и проверок вхождения в JSONB, BRIN — для больших таблиц, где значения связаны с физическим порядком строк. Индексы занимают место и требуют обслуживания при записи.",
+      "examples": [
+        {
+          "title": "Какая структура подходит под запрос",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_idx(id int, tags text[], day date);\nINSERT INTO demo_idx VALUES (314, ARRAY['gift'], '2026-12-05');\n\nCREATE INDEX ON demo_idx (id);             -- B-tree по номеру\nCREATE INDEX ON demo_idx USING gin (tags); -- Элементы массивов\nCREATE INDEX ON demo_idx USING brin (day); -- Диапазоны блоков\n\nSELECT id FROM demo_idx WHERE tags @> ARRAY['gift'];",
+          "result": "Получим № 314. Для условия «массив содержит gift» подходит GIN. На одной строке дешевле прочитать таблицу целиком. BRIN по дате полезен на больших объёмах с близкими датами в соседних блоках."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 11,
         "useInterview": true,
         "note": "Привяжи выбор к запросу. Поиск заказа по номеру — B-tree. Поиск тегов через @> — GIN. Для логов, поступающих по времени, стоит проверить BRIN по времени."
+      }
+    ],
+    "examples": [
+      {
+        "title": "25 подходящих строк против 9 975",
+        "lang": "PostgreSQL",
+        "code": "WITH goods AS (\n  SELECT id, CASE WHEN id <= 25 THEN 0 ELSE 3 END AS stock\n  FROM generate_series(1, 10000) g(id)\n)\nSELECT COUNT(*) FILTER (WHERE stock = 0) AS missing,\n       COUNT(*) FILTER (WHERE stock > 0) AS available\nFROM goods;",
+        "result": "Получим 25 и 9 975. Подсчёт показывает долю подходящих товаров. При выдаче полных строк индекс по stock скорее пригодится для поиска 25 отсутствующих товаров."
       }
     ]
   },
@@ -300,7 +333,15 @@
     "answer": "Нет. Тот же индекс может ускорять поиск редких отменённых заказов. Нужно оценить другие запросы, роль индекса в ограничениях и стоимость его поддержки.",
     "interview": {
       "question": "Когда индекс мешает?",
-      "answer": "Индекс мешает, когда расходы на его поддержку превышают пользу. INSERT добавляет записи в индексы, UPDATE индексируемых полей требует обновления индексных записей, а после DELETE их нужно очистить. Поэтому лишние индексы увеличивают нагрузку и занимают место, даже если для чтения почти всегда выбирается последовательный просмотр."
+      "answer": "Индекс мешает, когда расходы на его поддержку превышают пользу. INSERT добавляет записи в индексы, UPDATE индексируемых полей требует обновления индексных записей, а после DELETE их нужно очистить. Поэтому лишние индексы увеличивают нагрузку и занимают место, даже если для чтения почти всегда выбирается последовательный просмотр.",
+      "examples": [
+        {
+          "title": "Как меняется индекс при смене статуса",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_status(id int, status text);\nCREATE INDEX ON demo_status (status);\n\nINSERT INTO demo_status VALUES (314, 'new');\n-- Для новой версии строки нужен ключ paid.\nUPDATE demo_status SET status = 'paid' WHERE id = 314;\nSELECT id FROM demo_status WHERE status = 'paid';",
+          "result": "Получим № 314. База создала индексную запись для new, затем для paid. Даже если никто не ищет по статусу, изменения нужно обслуживать. Устаревшие записи позже можно очистить."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -308,7 +349,8 @@
       "example": "CREATE TEMP TABLE demo_status AS\nSELECT i AS order_id,\n       CASE WHEN i % 100 = 0 THEN 'cancelled' ELSE 'paid' END AS status\nFROM generate_series(1, 100000) AS g(i);\n\nCREATE INDEX demo_status_idx ON demo_status (status);\nANALYZE demo_status;\n\nEXPLAIN (ANALYZE, BUFFERS)\nSELECT * FROM demo_status WHERE status = 'paid';\n-- 99 000 строк. Вероятен Seq Scan.\n\nEXPLAIN (ANALYZE, BUFFERS)\nSELECT * FROM demo_status WHERE status = 'cancelled';\n-- 1 000 строк. Возможен Index Scan или Bitmap Index Scan.",
       "question": "Как проверить фактический план и обращения к страницам для выборки всех отменённых заказов из demo_status по полю status со значением 'cancelled'?",
       "hint": "Добавь к SELECT параметры ANALYZE и BUFFERS команды EXPLAIN.",
-      "answer": "EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_status WHERE status = 'cancelled';"
+      "answer": "EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_status WHERE status = 'cancelled';",
+      "explanation": "Условие отбирает 1 000 отменённых заказов из 100 000. Сравни число строк, план и обращения к буферам с выборкой оплаченных заказов."
     },
     "sources": [
       {
@@ -352,13 +394,36 @@
         "question": "100 млн строк и три значения status. Нужен ли индекс?",
         "answer": "Смотрю на распределение статусов и конкретный запрос. При равных долях SELECT * по одному статусу вернёт около 33 млн строк, и последовательное чтение может быть дешевле. Если new встречается в 0,1 % строк и очередь постоянно ищет свежие задания, проверю частичный индекс по времени для new.",
         "note": "Три разных значения — это кардинальность столбца. Важно, какую долю строк вернёт фильтр, нужны ли сортировка и LIMIT. Даже при равных долях индекс по (status, created_at) может помочь получить первые 20 строк.",
-        "sql": "CREATE TEMP TABLE demo_jobs(id int, status text, created_at timestamp);\nINSERT INTO demo_jobs VALUES (1,'done','2026-12-15 10:00'),\n (2,'new','2026-12-15 10:01'), (3,'new','2026-12-15 10:02');\nCREATE INDEX demo_new_time ON demo_jobs(created_at DESC, id)\nWHERE status = 'new';\nSELECT id FROM demo_jobs WHERE status = 'new'\nORDER BY created_at DESC, id LIMIT 20;\n-- 3, 2. На рабочих объёмах сравни планы и число прочитанных страниц."
+        "examples": [
+          {
+            "title": "Индекс только для открытых задач",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE demo_jobs(id int, status text, created_at timestamp);\nINSERT INTO demo_jobs VALUES (1,'done','2026-12-15 10:00'),\n (2,'new','2026-12-15 10:01'), (3,'new','2026-12-15 10:02');\nCREATE INDEX demo_new_time ON demo_jobs(created_at DESC, id)\nWHERE status = 'new';\nSELECT id FROM demo_jobs WHERE status = 'new'\nORDER BY created_at DESC, id LIMIT 20;\n-- 3, 2. На рабочих объёмах сравни планы и число прочитанных страниц.",
+            "result": "Запрос возвращает 3 и 2 в порядке от нового к старому. Строка со статусом done в частичный индекс не попала."
+          }
+        ]
       },
       {
         "n": 15,
         "question": "50 млн строк логов в день, десять индексов тормозят вставки. Как изменить хранение?",
         "answer": "Проверю типовые запросы, статистику использования индексов и ограничения, затем уберу подтверждённые дубли и ненужные индексы. Для логов рассмотрю RANGE по времени, пакетную загрузку через COPY и компактный BRIN по времени, если порядок строк близок к хронологическому. Сравню скорость вставки и время важных запросов до и после.",
-        "note": "Разбиение по времени упрощает удаление старых логов. Если оставить те же десять индексов на каждой партиции, новые строки по-прежнему потребуют их обслуживания. Нулевой счётчик сканирований за короткий период не доказывает бесполезность индекса."
+        "note": "Разбиение по времени упрощает удаление старых логов. Если оставить те же десять индексов на каждой партиции, новые строки по-прежнему потребуют их обслуживания. Нулевой счётчик сканирований за короткий период не доказывает бесполезность индекса.",
+        "examples": [
+          {
+            "title": "Нужны ли десять индексов для загрузки логов",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE demo_logs(ts timestamp, msg text);\n-- Одна команда загружает пачку событий.\nINSERT INTO demo_logs VALUES\n  ('2026-12-05 09:59', 'start'), ('2026-12-05 10:01', 'done');\nCREATE INDEX ON demo_logs USING brin (ts);\n\nSELECT msg FROM demo_logs\nWHERE ts >= TIMESTAMP '2026-12-05 10:00';",
+            "result": "Останется событие done. Для логов, идущих по времени, BRIN позволяет пропускать целые диапазоны блоков. На двух строках видно только условие отбора. Выигрыш проверь на рабочем объёме по времени загрузки и чтения."
+          }
+        ]
+      }
+    ],
+    "examples": [
+      {
+        "title": "Один индекс для двух фильтров",
+        "lang": "PostgreSQL",
+        "code": "WITH counts(status, n) AS (VALUES\n  ('paid', 990000), ('cancelled', 10000)\n)\nSELECT status, ROUND(100.0 * n / SUM(n) OVER (), 1) AS pct\nFROM counts ORDER BY n DESC;",
+        "result": "Оплачено 99 % заказов, отменён 1 %. Полный просмотр для paid не исключает пользы индекса для cancelled. Сравни планы обоих запросов на реальных данных."
       }
     ]
   },
@@ -459,7 +524,15 @@
     "answer": "Индекс перестанет покрывать запрос. SQL Server может дочитать адреса через Key Lookup. Если строк много, оптимизатор может предпочесть сканирование кластерного индекса.",
     "interview": {
       "question": "Может ли некластерный индекс быть быстрее кластерного?",
-      "answer": "Да. В SQL Server при кластерном ключе по номеру заказа некластерный индекс по клиенту с INCLUDE (amount) может покрыть запрос сумм его заказов. Тогда можно найти нужный диапазон и прочитать меньше страниц без дополнительных обращений к полным строкам."
+      "answer": "Да. В SQL Server при кластерном ключе по номеру заказа некластерный индекс по клиенту с INCLUDE (amount) может покрыть запрос сумм его заказов. Тогда можно найти нужный диапазон и прочитать меньше страниц без дополнительных обращений к полным строкам.",
+      "examples": [
+        {
+          "title": "Какие поля уже есть в индексе",
+          "lang": "SQL Server",
+          "code": "CREATE TABLE #sales (\n  order_id int PRIMARY KEY CLUSTERED,\n  customer_id int, amount int, address varchar(40)\n);\nINSERT INTO #sales VALUES (314, 42, 1500, 'Samara');\nCREATE NONCLUSTERED INDEX ix_client ON #sales(customer_id)\nINCLUDE (amount);  -- Сумма хранится в листьях индекса.\n\nSELECT amount FROM #sales WHERE customer_id = 42;\nSELECT amount, address FROM #sales WHERE customer_id = 42;",
+          "result": "Первый запрос вернёт 1 500. Индекс по клиенту содержит всё для ответа. Второй вернёт 1 500 и Samara. Адреса в индексе нет, поэтому понадобится доступ к полной строке. На маленькой таблице оптимизатор может сразу выбрать сканирование."
+        }
+      ]
     },
     "practice": {
       "dialect": "SQL Server",
@@ -467,7 +540,8 @@
       "example": "CREATE TABLE #orders (\n  order_id int PRIMARY KEY CLUSTERED,\n  customer_id int, amount int, address char(100)\n);\nWITH digits(n) AS (\n  SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) d(n)\n), nums AS (\n  SELECT a.n + 10*b.n + 100*c.n + 1000*d.n + 10000*e.n AS n\n  FROM digits a CROSS JOIN digits b CROSS JOIN digits c\n  CROSS JOIN digits d CROSS JOIN digits e\n)\nINSERT INTO #orders\nSELECT n+1, n%10000, 100+n/10000, 'Samara' FROM nums;\n\nSET STATISTICS IO ON;\nSELECT amount FROM #orders WHERE customer_id = 42;\nCREATE NONCLUSTERED INDEX ix_customer\nON #orders(customer_id) INCLUDE (amount);\nSELECT amount FROM #orders WHERE customer_id = 42;\nSET STATISTICS IO OFF;\n-- Оба запроса возвращают суммы от 100 до 109 в произвольном порядке.\n-- После создания индекса ожидается меньше логических чтений.",
       "question": "В таблице #orders кластерный ключ order_id. Создай некластерный индекс для SELECT amount FROM #orders WHERE customer_id = 42.",
       "hint": "В ключ помести поле фильтра, а сумму добавь через INCLUDE.",
-      "answer": "CREATE NONCLUSTERED INDEX ix_customer ON #orders(customer_id) INCLUDE (amount);"
+      "answer": "CREATE NONCLUSTERED INDEX ix_customer ON #orders(customer_id) INCLUDE (amount);",
+      "explanation": "Ключ customer_id помогает найти 10 заказов клиента. INCLUDE позволяет сразу прочитать amount из листьев индекса."
     },
     "sources": [
       {
@@ -557,7 +631,8 @@
       "example": "-- RANGE: родительская таблица и партиция на ноябрь.\nCREATE TABLE orders (\n    order_id bigint,\n    order_date date NOT NULL\n) PARTITION BY RANGE (order_date);\n\nCREATE TABLE orders_2026_11 PARTITION OF orders\nFOR VALUES FROM (DATE '2026-11-01') TO (DATE '2026-12-01');\n\nINSERT INTO orders VALUES (314, DATE '2026-11-12');\nSELECT tableoid::regclass AS partition_name FROM orders WHERE order_id = 314;\n-- Результат: orders_2026_11.\n\n-- LIST: родительская таблица, два города и остальные заказы.\nCREATE TABLE orders_by_city (\n    order_id bigint,\n    city text NOT NULL\n) PARTITION BY LIST (city);\n\nCREATE TABLE orders_center PARTITION OF orders_by_city\nFOR VALUES IN ('Москва', 'Тверь');\n\nCREATE TABLE orders_other PARTITION OF orders_by_city DEFAULT;\n\n-- HASH: родительская таблица и все четыре остатка.\nCREATE TABLE orders_by_customer (\n    order_id bigint,\n    customer_id bigint NOT NULL\n) PARTITION BY HASH (customer_id);\n\nCREATE TABLE orders_hash_0 PARTITION OF orders_by_customer\nFOR VALUES WITH (MODULUS 4, REMAINDER 0);\n\nCREATE TABLE orders_hash_1 PARTITION OF orders_by_customer\nFOR VALUES WITH (MODULUS 4, REMAINDER 1);\n\nCREATE TABLE orders_hash_2 PARTITION OF orders_by_customer\nFOR VALUES WITH (MODULUS 4, REMAINDER 2);\n\nCREATE TABLE orders_hash_3 PARTITION OF orders_by_customer\nFOR VALUES WITH (MODULUS 4, REMAINDER 3);",
       "question": "Таблица orders разбита по диапазонам дат заказа. Напиши SQL для создания партиции orders_2026_12 на весь декабрь 2026 года.",
       "hint": "FROM включает первый день месяца. TO задаёт первую дату, которая уже не входит в партицию.",
-      "answer": "CREATE TABLE orders_2026_12 PARTITION OF orders\nFOR VALUES FROM (DATE '2026-12-01') TO (DATE '2027-01-01');"
+      "answer": "CREATE TABLE orders_2026_12 PARTITION OF orders\nFOR VALUES FROM (DATE '2026-12-01') TO (DATE '2027-01-01');",
+      "explanation": "Заказ за 31 декабря попадёт в новый раздел, а за 1 января — уже в следующий. Правая граница диапазона исключена."
     },
     "question": "Таблица заказов разбита по месяцам. Нужно удалить все заказы за февраль и только за первую неделю марта. Какую партицию можно удалить целиком и почему?",
     "hint": "Сравни правило удаления с диапазоном дат каждой партиции.",
@@ -604,37 +679,85 @@
     },
     "interview": {
       "question": "Что такое партиционирование и когда оно помогает?",
-      "answer": "Горизонтальное партиционирование делит строки одной логической таблицы на части по ключу, например по диапазонам дат. Если условие позволяет исключить лишние разделы, база читает меньше данных. Такое исключение называется partition pruning."
+      "answer": "Горизонтальное партиционирование делит строки одной логической таблицы на части по ключу, например по диапазонам дат. Если условие позволяет исключить лишние разделы, база читает меньше данных. Такое исключение называется partition pruning.",
+      "examples": [
+        {
+          "title": "Почему ноябрьский запрос пропускает октябрь",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE sales_month(day date) PARTITION BY RANGE(day);\nCREATE TEMP TABLE sales_oct PARTITION OF sales_month\n  FOR VALUES FROM ('2026-10-01') TO ('2026-11-01');\nCREATE TEMP TABLE sales_nov PARTITION OF sales_month\n  FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\n\nEXPLAIN (COSTS OFF)\nSELECT * FROM sales_month WHERE day = DATE '2026-11-12';",
+          "result": "При включённом отсечении в плане останется sales_nov. Границы октября исключают 12 ноября. Даже если в плане указан Seq Scan, он относится только к ноябрю."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 5,
         "question": "Что такое горячая партиция и как её разгрузить?",
         "answer": "Это раздел, на который приходится непропорционально много чтений или записей. Сравню обращения, задержки и ожидания блокировок по разделам. Для частых чтений проверю кеш и предагрегацию, а для вставок — пакетную загрузку и разбиение активного раздела по хешу user_id.",
-        "note": "Если все пишут за сегодня, переход с месяцев на дни оставит одну горячую партицию. Хеширование помогает при множестве активных пользователей. Если упираемся в общий диск, само разбиение не добавит пропускной способности."
+        "note": "Если все пишут за сегодня, переход с месяцев на дни оставит одну горячую партицию. Хеширование помогает при множестве активных пользователей. Если упираемся в общий диск, само разбиение не добавит пропускной способности.",
+        "examples": [
+          {
+            "title": "Как разделить поток записей за сегодня",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE today_events(user_id int) PARTITION BY HASH(user_id);\nCREATE TEMP TABLE part_a PARTITION OF today_events\n  FOR VALUES WITH (MODULUS 2, REMAINDER 0);\nCREATE TEMP TABLE part_b PARTITION OF today_events\n  FOR VALUES WITH (MODULUS 2, REMAINDER 1);\n\nINSERT INTO today_events SELECT generate_series(1, 100);\nSELECT tableoid::regclass AS part, COUNT(*)\nFROM today_events GROUP BY tableoid;",
+            "result": "Из 100 событий часть окажется в part_a, часть в part_b. Деление по хешу разгружает общий поток, если запросы идут от многих пользователей. Записи одного пользователя попадут вместе."
+          }
+        ]
       },
       {
         "n": 7,
         "question": "10 млрд событий, запросы по event_date. Как партиционировать?",
         "answer": "Выберу RANGE по event_date. При больших суточных объёмах и запросах за день начну с дневных разделов, при месячных отчётах и удалении по месяцам рассмотрю месячные. Проверю, сколько разделов читают типичные запросы и сколько времени занимает планирование.",
-        "note": "Общего числа строк недостаточно. Спроси, сколько данных поступает за сутки, за какой период их читают и как часто удаляют. Слишком много мелких разделов увеличивает затраты на планирование."
+        "note": "Общего числа строк недостаточно. Спроси, сколько данных поступает за сутки, за какой период их читают и как часто удаляют. Слишком много мелких разделов увеличивает затраты на планирование.",
+        "examples": [
+          {
+            "title": "Один день из 10 млрд событий",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE event_feed(event_date date)\nPARTITION BY RANGE(event_date);\nCREATE TEMP TABLE events_dec PARTITION OF event_feed\n  FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\n\nINSERT INTO event_feed VALUES ('2026-12-15');\nSELECT tableoid::regclass AS part FROM event_feed\nWHERE event_date = DATE '2026-12-15';",
+            "result": "Результат — events_dec. В этом варианте целый месяц лежит вместе. При очень большом потоке можно проверить дневную границу от 15 до 16 декабря и сравнить планы и объём чтения."
+          }
+        ]
       },
       {
         "n": 8,
         "question": "Когда вертикальное разбиение лучше горизонтального?",
         "answer": "Вертикальное разбиение разделяет столбцы широкой таблицы по общему ключу. Если список пользователей нужен постоянно, а большой профиль редко, оставлю id и имя в users, а профиль вынесу в user_profiles с тем же ключом. Горизонтальное разбиение удобно, когда запросы отбирают группы строк, например по дате.",
-        "note": "Профиль можно связать через user_id, который одновременно служит первичным и внешним ключом. Если почти всегда нужны обе части, дополнительный JOIN может съесть выигрыш."
+        "note": "Профиль можно связать через user_id, который одновременно служит первичным и внешним ключом. Если почти всегда нужны обе части, дополнительный JOIN может съесть выигрыш.",
+        "examples": [
+          {
+            "title": "Вынести редко нужный профиль в отдельную таблицу",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE demo_users(id int PRIMARY KEY, name text);\nCREATE TEMP TABLE demo_profiles(\n  user_id int PRIMARY KEY REFERENCES demo_users(id),\n  profile jsonb\n);\nINSERT INTO demo_users VALUES (7, 'Анна');\nINSERT INTO demo_profiles VALUES (7, '{\"city\":\"Самара\"}');\n\n-- Для списка имён хватает узкой таблицы.\nSELECT id, name FROM demo_users;",
+            "result": "Список содержит № 7 и имя Анна. Профиль останется в отдельной таблице. Для страницы с городом можно соединить строки по demo_profiles.user_id = demo_users.id."
+          }
+        ]
       },
       {
         "n": 16,
         "question": "Партиции по месяцам. Что делать с данными старше двух лет?",
         "answer": "Сначала уточню срок хранения и нужен ли доступ к истории. Если историю надо сохранить, отсоединю целиком устаревшие разделы через DETACH PARTITION и проверю архив и его восстановление. Если удаление разрешено, можно удалить устаревшую партицию целиком вместо построчного DELETE.",
-        "note": "DEFAULT принимает строки, которые не подошли ни под одну границу. Это не архив. При границе 15 декабря 2024 года ноябрь 2024 целиком устарел, а декабрь содержит и нужные строки. Его нельзя удалять целиком."
+        "note": "DEFAULT принимает строки, которые не подошли ни под одну границу. Это не архив. При границе 15 декабря 2024 года ноябрь 2024 целиком устарел, а декабрь содержит и нужные строки. Его нельзя удалять целиком.",
+        "examples": [
+          {
+            "title": "Какая партиция целиком старше двух лет",
+            "lang": "PostgreSQL",
+            "code": "WITH parts(name, upper_bound) AS (VALUES\n  ('ноябрь', DATE '2024-12-01'),\n  ('декабрь', DATE '2025-01-01')\n)\n-- Верхняя граница не входит в раздел.\nSELECT name FROM parts\nWHERE upper_bound <= DATE '2026-12-15' - INTERVAL '2 years';",
+            "result": "Только ноябрь 2024 года. Его можно отсоединить для архива, если это допускает правило хранения. Декабрь содержит строки по обе стороны границы 15 декабря."
+          }
+        ]
       },
       {
         "n": 18,
         "useInterview": true,
         "note": "Заказы можно делить по датам (RANGE), регионам (LIST) или хешу идентификатора (HASH). Для отчёта за ноябрь используй полуоткрытый интервал от 1 ноября включительно до 1 декабря исключительно."
+      }
+    ],
+    "examples": [
+      {
+        "title": "Как проверить границу перед очисткой",
+        "lang": "PostgreSQL",
+        "code": "WITH orders(id, day) AS (VALUES\n  (1, DATE '2026-02-28'), (2, DATE '2026-03-07'),\n  (3, DATE '2026-03-08')\n)\n-- Сначала смотрим, какие строки попадают под правило.\nSELECT id, day FROM orders\nWHERE day >= DATE '2026-02-01' AND day < DATE '2026-03-08'\nORDER BY day;",
+        "result": "Подходят заказы № 1 и № 2. Весь февраль внутри интервала. В марте нужно сохранить заказ № 3 и более поздние записи."
       }
     ]
   },
@@ -709,7 +832,15 @@
     "answer": "Обычный индекс создать можно. Для уникального в этом примере нужно включить order_date. Тогда уникальной будет пара номера и даты.",
     "interview": {
       "question": "Можно ли создать индекс на партиционированной таблице?",
-      "answer": "Да. В PostgreSQL обычный CREATE INDEX на родительской таблице обеспечивает отдельный физический индекс на каждой партиции, включая новые. Например, у таблицы с разбиением по дате можно индексировать customer_id."
+      "answer": "Да. В PostgreSQL обычный CREATE INDEX на родительской таблице обеспечивает отдельный физический индекс на каждой партиции, включая новые. Например, у таблицы с разбиением по дате можно индексировать customer_id.",
+      "examples": [
+        {
+          "title": "Одна команда создаёт индекс для каждого месяца",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE sales_p(day date, customer_id int)\nPARTITION BY RANGE(day);\nCREATE INDEX ON sales_p (customer_id);\n-- Добавим два месяца уже после создания индекса.\nCREATE TEMP TABLE p_nov PARTITION OF sales_p\n  FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE p_dec PARTITION OF sales_p\n  FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nSELECT indrelid::regclass AS part FROM pg_index\nWHERE indrelid IN ('p_nov'::regclass, 'p_dec'::regclass);",
+          "result": "Получим p_nov и p_dec. Каждая партиция получила собственный индекс по customer_id, хотя команда CREATE INDEX выполнялась только на родителе."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -717,7 +848,8 @@
       "example": "CREATE TEMP TABLE demo_orders (\n  order_id int, order_date date, customer_id int\n) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE demo_nov PARTITION OF demo_orders\n  FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\n\nCREATE INDEX demo_customer_idx ON demo_orders (customer_id);\n\nCREATE TEMP TABLE demo_dec PARTITION OF demo_orders\n  FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO demo_orders VALUES\n  (314, '2026-11-12', 42), (315, '2026-12-05', 42);\n\nSELECT tablename, indexname FROM pg_indexes\nWHERE schemaname = (SELECT nspname FROM pg_namespace\n                    WHERE oid = pg_my_temp_schema())\n  AND tablename IN ('demo_nov', 'demo_dec');\n-- Две строки, по индексу для каждого месяца.\n\nSELECT order_id FROM demo_orders\nWHERE order_date >= DATE '2026-12-01'\n  AND order_date < DATE '2027-01-01'\n  AND customer_id = 42;\n-- Результат 315. На двух строках возможен последовательный просмотр.",
       "question": "Напиши одну команду для создания обычного индекса по customer_id для всех партиций demo_orders.",
       "hint": "Укажи родительскую таблицу без ONLY.",
-      "answer": "CREATE INDEX demo_customer_idx ON demo_orders (customer_id);"
+      "answer": "CREATE INDEX demo_customer_idx ON demo_orders (customer_id);",
+      "explanation": "Команда на родителе создаёт индексы на обеих партициях. Для поиска внутри каждого месяца используется customer_id."
     },
     "sources": [
       {
@@ -740,12 +872,28 @@
         "n": 4,
         "question": "Что произойдёт без фильтра по ключу партиционирования?",
         "answer": "Если запрос не даёт исключить ни одну партицию по её границам, план охватит все партиции. Внутри каждой PostgreSQL всё ещё может использовать локальный индекс.",
-        "note": "У заказов по месяцам поиск по customer_id = 42 не определяет месяц. В EXPLAIN можно увидеть Append и несколько Index Scan. Обращение ко всем частям не означает чтение каждой строки."
+        "note": "У заказов по месяцам поиск по customer_id = 42 не определяет месяц. В EXPLAIN можно увидеть Append и несколько Index Scan. Обращение ко всем частям не означает чтение каждой строки.",
+        "examples": [
+          {
+            "title": "План запроса без условия по дате",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE demo_p(day date, customer_id int)\nPARTITION BY RANGE(day);\nCREATE TEMP TABLE demo_before PARTITION OF demo_p\n  FOR VALUES FROM (MINVALUE) TO ('2026-12-01');\nCREATE TEMP TABLE demo_after PARTITION OF demo_p\n  FOR VALUES FROM ('2026-12-01') TO (MAXVALUE);\nCREATE INDEX ON demo_p(customer_id);\n\nEXPLAIN (COSTS OFF)\nSELECT * FROM demo_p WHERE customer_id = 42;",
+            "result": "План охватывает demo_before и demo_after. Клиент мог заказывать до и после 1 декабря. В каждой части планировщик отдельно решает, выгоден ли индекс."
+          }
+        ]
       },
       {
         "n": 10,
         "useInterview": true,
         "note": "Если спросят про UNIQUE или PRIMARY KEY на родителе, уточни, что ключ должен включать все столбцы разбиения. При разбиении по выражению такое ограничение на родителе задать нельзя."
+      }
+    ],
+    "examples": [
+      {
+        "title": "Почему дата входит в уникальный ключ",
+        "lang": "PostgreSQL",
+        "code": "CREATE TEMP TABLE events_p(order_id int, order_date date)\nPARTITION BY RANGE(order_date);\nCREATE TEMP TABLE events_all PARTITION OF events_p DEFAULT;\nCREATE INDEX ON events_p(order_id);\nCREATE UNIQUE INDEX ON events_p(order_id, order_date);\n\nINSERT INTO events_p VALUES (314,'2026-11-12'), (314,'2026-12-12');\nSELECT COUNT(*) FROM events_p WHERE order_id = 314;",
+        "result": "Получим 2. Обычный индекс допускает одинаковые order_id. Уникальный индекс проверяет пары, а даты различаются. PostgreSQL отклонит попытку создать на родителе UNIQUE только по order_id."
       }
     ]
   },
@@ -847,14 +995,38 @@
     },
     "interview": {
       "question": "Что такое шардирование?",
-      "answer": "Шардирование распределяет разные части данных между узлами. Например, при разбиении по customer_id заказы одного покупателя идут на его шард. Без нужного ключа иногда приходится обращаться ко всем шардам."
+      "answer": "Шардирование распределяет разные части данных между узлами. Например, при разбиении по customer_id заказы одного покупателя идут на его шард. Без нужного ключа иногда приходится обращаться ко всем шардам.",
+      "examples": [
+        {
+          "title": "На какой шард попадёт заказ",
+          "lang": "PostgreSQL",
+          "code": "WITH customers(id) AS (VALUES (26),(27),(28))\nSELECT id, CASE WHEN id % 2 = 0 THEN 'A' ELSE 'B' END AS shard\nFROM customers ORDER BY id;",
+          "result": "№ 26 и № 28 направим на A, № 27 на B. Запрос показывает расчёт маршрута. Реальную отправку на сервер выполняет приложение или распределённая СУБД."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 3,
         "question": "Партиция и шард — это одно и то же?",
         "answer": "Партиция — часть логической таблицы, например заказы за декабрь. Шард — часть распределённых данных, которую обслуживает отдельный узел или группа узлов. Внутри каждого шарда по клиентам можно хранить месячные партиции.",
-        "note": "Партиционирование само по себе не требует нескольких серверов. Шардирование можно рассматривать как распределённое горизонтальное разбиение."
+        "note": "Партиционирование само по себе не требует нескольких серверов. Шардирование можно рассматривать как распределённое горизонтальное разбиение.",
+        "examples": [
+          {
+            "title": "Сначала выбираем узел, затем месяц",
+            "lang": "Псевдокод",
+            "code": "customer_id = 27\nday = '2026-12-05'\nshard = 'A' if customer_id % 2 == 0 else 'B'\npartition = month_of(day)\nread(shard, partition, customer_id)",
+            "result": "Клиента № 27 обслуживает шард B. Если его таблица разбита по месяцам, запрос за 5 декабря обращается к декабрьской партиции внутри B."
+          }
+        ]
+      }
+    ],
+    "examples": [
+      {
+        "title": "Поровну пользователей, разное число просмотров",
+        "lang": "PostgreSQL",
+        "code": "WITH views(user_id, n) AS (VALUES\n  (2,10), (4,10), (1,10), (27,990)\n)\nSELECT CASE WHEN user_id % 2 = 0 THEN 'A' ELSE 'B' END AS shard,\n       COUNT(*) AS users, SUM(n) AS events\nFROM views GROUP BY 1 ORDER BY 1;",
+        "result": "На каждом шарде два пользователя. У A всего 20 просмотров, у B — 1 000. Из них 990 дал один пользователь № 27."
       }
     ]
   },
@@ -927,7 +1099,15 @@
     "answer": "Нет. Шард выбирается по user_id. Индекс по времени помогает отобрать строки внутри каждого шарда, но заказы последнего часа могут быть на любом из них.",
     "interview": {
       "question": "Шардируем по user_id. Как найти все заказы за последний час по всем пользователям?",
-      "answer": "По времени нельзя выбрать один шард, поэтому один раз задам границы часа и параллельно отправлю на все шарды запрос с фильтром по created_at. Каждый шард вернёт только подходящие заказы, а координатор объединит найденные строки в общий результат."
+      "answer": "По времени нельзя выбрать один шард, поэтому один раз задам границы часа и параллельно отправлю на все шарды запрос с фильтром по created_at. Каждый шард вернёт только подходящие заказы, а координатор объединит найденные строки в общий результат.",
+      "examples": [
+        {
+          "title": "Собрать заказы с двух шардов",
+          "lang": "PostgreSQL",
+          "code": "-- Два набора строк имитируют ответы разных серверов.\nWITH a(id, t) AS (VALUES (314, TIME '14:05')),\n     b(id, t) AS (VALUES (315, TIME '14:50'), (316, TIME '15:00'))\nSELECT id FROM a WHERE t >= TIME '14:00' AND t < TIME '15:00'\nUNION ALL\nSELECT id FROM b WHERE t >= TIME '14:00' AND t < TIME '15:00'\nORDER BY id;",
+          "result": "За час с 14:00 до 15:00 получим № 314 с A и № 315 с B. № 316 относится к следующему часу. Локальный индекс по времени может ускорить отбор, но один шард не видит заказы другого."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -935,7 +1115,8 @@
       "example": "SELECT order_id, user_id, created_at\nFROM orders\nWHERE created_at >= TIMESTAMPTZ '2026-12-13 14:00:00+00'\n  AND created_at <  TIMESTAMPTZ '2026-12-13 15:00:00+00';\n-- В примере A вернёт № 314, B вернёт № 315.\n-- Координатор объединяет оба ответа.",
       "question": "Напиши фильтр для каждого шарда. Координатор передаёт начало часа в $1, конец в $2. Заказ на верхней границе должен попасть в следующий интервал.",
       "hint": "Включи нижнюю границу и исключи верхнюю.",
-      "answer": "WHERE created_at >= $1 AND created_at < $2"
+      "answer": "WHERE created_at >= $1 AND created_at < $2",
+      "explanation": "Если $1 равен 14:00, а $2 равен 15:00, заказ ровно в 15:00 попадёт только в следующий интервал. Передай одинаковые границы всем шардам."
     },
     "sources": [
       {
@@ -1047,7 +1228,15 @@
     "answer": "Нет. Пока все заказы клиента попадают на один шард, на нём останется минимум 600 ГБ. Нужно разделить заказы клиента по дополнительному признаку и разместить части на разных узлах.",
     "interview": {
       "question": "Один шард «толстый» или перегружен (hot spot). Что делать?",
-      "answer": "Сравню объём данных и нагрузку по шардам, затем найду ключи, которые дают перекос. Если на один шард попало много клиентов, перенесу часть из них на свободные узлы. Если доминирует один клиент, добавлю к customer_id номер группы по хешу order_id и размещу группы на разных шардах, чтобы распределить и данные, и запись новых заказов."
+      "answer": "Сравню объём данных и нагрузку по шардам, затем найду ключи, которые дают перекос. Если на один шард попало много клиентов, перенесу часть из них на свободные узлы. Если доминирует один клиент, добавлю к customer_id номер группы по хешу order_id и размещу группы на разных шардах, чтобы распределить и данные, и запись новых заказов.",
+      "examples": [
+        {
+          "title": "Как разделить 600 ГБ одного клиента",
+          "lang": "PostgreSQL",
+          "code": "-- Номера групп уже вычислены по хешу номера заказа.\nWITH batches(customer_id, bucket, gb) AS (VALUES\n  (42,0,150), (42,3,150), (42,4,150), (42,7,150)\n)\nSELECT CASE WHEN bucket < 4 THEN 'A' ELSE 'B' END AS shard,\n       SUM(gb) AS total_gb\nFROM batches GROUP BY 1 ORDER BY 1;",
+          "result": "У A и B по 300 ГБ данных клиента № 42. По одному customer_id все 600 ГБ остались бы вместе даже при добавлении новых узлов. На реальных данных размеры групп могут отличаться."
+        }
+      ]
     },
     "sources": [
       {
@@ -1119,7 +1308,8 @@
       "example": "-- Выполни на основном сервере в учебной базе.\n-- Имя replication_demo_orders должно быть свободно.\nCREATE TABLE replication_demo_orders (\n    order_id integer PRIMARY KEY,\n    status text NOT NULL\n);\n\nBEGIN;\nSET LOCAL synchronous_commit = 'remote_apply';\nINSERT INTO replication_demo_orders VALUES (314, 'created');\nCOMMIT;\n\n-- Выполни новым запросом на настроенной синхронной реплике.\nSELECT status FROM replication_demo_orders WHERE order_id = 314;\n-- Ожидается: created.",
       "question": "Синхронная реплика уже настроена. Напиши команду внутри транзакции, чтобы обновлённый статус был виден на этой реплике при новом чтении после успешного COMMIT.",
       "hint": "Нужна настройка synchronous_commit до конца текущей транзакции. Режим должен ждать применения изменения.",
-      "answer": "SET LOCAL synchronous_commit = 'remote_apply';"
+      "answer": "SET LOCAL synchronous_commit = 'remote_apply';",
+      "explanation": "Команду выполняют внутри транзакции до COMMIT. При настроенной синхронной реплике клиент дождётся применения изменений на ней."
     },
     "sources": [
       {
@@ -1188,14 +1378,30 @@
     },
     "interview": {
       "question": "Что такое репликация и зачем она нужна?",
-      "answer": "Репликация — это процесс, при котором изменения данных на одном сервере передаются на другие серверы и применяются там, чтобы поддерживать копии данных. Она помогает повысить отказоустойчивость и распределить нагрузку на чтение. Например, магазин записывает заказы на основной сервер, а отчёты о продажах строит по данным реплики."
+      "answer": "Репликация — это процесс, при котором изменения данных на одном сервере передаются на другие серверы и применяются там, чтобы поддерживать копии данных. Она помогает повысить отказоустойчивость и распределить нагрузку на чтение. Например, магазин записывает заказы на основной сервер, а отчёты о продажах строит по данным реплики.",
+      "examples": [
+        {
+          "title": "Один и тот же заказ на двух узлах",
+          "lang": "Псевдокод",
+          "code": "A.commit(order_id=314, status=\"paid\")\nB.read(314)          # \"new\", реплика ещё отстаёт\nB.apply_changes(A)   # Применяем запись основного узла\nB.read(314)          # \"paid\"",
+          "result": "После применения изменений отчёт на B увидит ту же оплату, которую уже сохранил A. Мгновенное чтение с асинхронной реплики может вернуть старый статус."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 1,
         "question": "Чем шардирование отличается от репликации?",
         "answer": "Шардирование распределяет разные части данных между узлами, чтобы разделить объём хранения и нагрузку. Репликация поддерживает копии одних и тех же данных для отказоустойчивости и распределения чтения. Можно совместить оба подхода и завести реплики каждого шарда.",
-        "note": "Заказ № 314 на A и № 315 на B — пример разделения. Копия заказа № 314 на резервном узле A1 — пример репликации."
+        "note": "Заказ № 314 на A и № 315 на B — пример разделения. Копия заказа № 314 на резервном узле A1 — пример репликации.",
+        "examples": [
+          {
+            "title": "Разместить заказ и сохранить его копию",
+            "lang": "Псевдокод",
+            "code": "shard_A = [314, 316]\nshard_B = [315, 317]\nreplica_A = copy(shard_A)\n# Новый заказ записываем на A и передаём его реплике.\nshard_A.append(318)\nreplica_A.apply_insert(318)",
+            "result": "A и его реплика содержат 314, 316, 318. На B лежат другие заказы — 315 и 317. Разные части распределены по шардам, а реплика повторяет изменения своего шарда."
+          }
+        ]
       }
     ]
   },
@@ -1271,7 +1477,15 @@
     "answer": "Нет. При таком условии A обязан дождаться подтверждения от B. В асинхронном режиме ранний ответ возможен.",
     "interview": {
       "question": "Чем синхронная репликация отличается от асинхронной? Что быстрее и надёжнее?",
-      "answer": "В асинхронном режиме подтверждение обычно приходит быстрее, потому что основной сервер не ждёт реплику. Если он подтвердил запись и безвозвратно отказал до передачи журнала, при переключении запись можно потерять. Синхронное ожидание сохранения журнала на обязательной реплике защищает от такого отказа, но добавляет задержку."
+      "answer": "В асинхронном режиме подтверждение обычно приходит быстрее, потому что основной сервер не ждёт реплику. Если он подтвердил запись и безвозвратно отказал до передачи журнала, при переключении запись можно потерять. Синхронное ожидание сохранения журнала на обязательной реплике защищает от такого отказа, но добавляет задержку.",
+      "examples": [
+        {
+          "title": "Когда клиент получает ответ",
+          "lang": "Псевдокод",
+          "code": "# Асинхронно. Один из возможных порядков.\nA.save_wal(314)\nreply(\"COMMIT\")\nA.send_wal_to(B)\n\n# Синхронно. B обязана сохранить WAL на диск.\nA.save_wal(314)\nA.send_wal_to(B)\nwait_for(B.wal_saved(314))\nreply(\"COMMIT\")",
+          "result": "В первом случае A может потерять запись после ответа и до отправки. Во втором B уже сохранила журнал на момент ответа. Если связь с B прервалась раньше, подтверждение задержится."
+        }
+      ]
     },
     "sources": [
       {
@@ -1386,7 +1600,15 @@
     "answer": "Нет. Это Single-Primary с автоматическим переключением (failover). Роль основного сервера переходит от A к B. В каждый момент запись разрешена только одному из них.",
     "interview": {
       "question": "Master–Slave и Master–Master — какие плюсы и минусы?",
-      "answer": "В Master–Slave один узел принимает запись, что упрощает согласование, а реплики могут обслуживать чтение. При отказе основного узла можно повысить реплику до основного сервера и переключить клиентов, но на это время запись может остановиться. В Master–Master можно писать в разных регионах, а цена — согласование между узлами или разрешение конфликтов."
+      "answer": "В Master–Slave один узел принимает запись, что упрощает согласование, а реплики могут обслуживать чтение. При отказе основного узла можно повысить реплику до основного сервера и переключить клиентов, но на это время запись может остановиться. В Master–Master можно писать в разных регионах, а цена — согласование между узлами или разрешение конфликтов.",
+      "examples": [
+        {
+          "title": "Две правки адреса одного заказа",
+          "lang": "Псевдокод",
+          "code": "# Один основной узел\nA.save(314, \"Самара\")\nB.replay_from(A)\n\n# Два узла принимают изменения одновременно\nA.save(314, \"Самара\")\nB.save(314, \"Казань\")\nresolve_conflict(order_id=314)",
+          "result": "В первом случае B повторяет изменение A. Во втором два узла приняли разные адреса, и нужен способ согласовать итог. Конкретная СУБД может отклонить одну правку ещё до подтверждения."
+        }
+      ]
     },
     "sources": [
       {
@@ -1414,6 +1636,14 @@
         "n": 14,
         "useInterview": true,
         "note": "Переключение называется failover и бывает ручным или автоматическим. Важно исключить запись на старый основной узел. При асинхронной репликации на новой основной копии может не хватать последних изменений."
+      }
+    ],
+    "examples": [
+      {
+        "title": "Как меняется адрес для записи при failover",
+        "lang": "Псевдокод",
+        "code": "writer = A\nif primary_failed(A):\n    block_writes(A)\n    promote(B)\n    writer = B\nwriter.save(314, \"Самара\")",
+        "result": "После успешного переключения запись принимает B. Одновременно писать в A и B нельзя. Это схема с одним основным узлом."
       }
     ]
   },
@@ -1491,7 +1721,15 @@
     "answer": "Отчёт укладывается в допуск. Покупатель рискует увидеть старый статус. После подтверждения оплаты приложение может запросить заказ с основного сервера.",
     "interview": {
       "question": "Что такое replication lag и когда это проблема?",
-      "answer": "Replication lag — это отставание реплики от основного сервера. Оно становится проблемой, когда запросу нужны более свежие данные, чем есть на реплике. Например, после оплаты клиент видит старый статус заказа, хотя для отчёта те же пять секунд задержки допустимы."
+      "answer": "Replication lag — это отставание реплики от основного сервера. Оно становится проблемой, когда запросу нужны более свежие данные, чем есть на реплике. Например, после оплаты клиент видит старый статус заказа, хотя для отчёта те же пять секунд задержки допустимы.",
+      "examples": [
+        {
+          "title": "Что видно через секунду после оплаты",
+          "lang": "PostgreSQL",
+          "code": "-- Модель для реплики, применившей оплату через 5 секунд.\nWITH reads(t) AS (VALUES (TIME '12:00:01'), (TIME '12:00:06'))\nSELECT t, CASE WHEN t < TIME '12:00:05'\n  THEN 'Ждёт оплаты' ELSE 'Оплачен' END AS status\nFROM reads ORDER BY t;",
+          "result": "В 12:00:01 статус ещё старый, в 12:00:06 оплата уже видна. Отчёт с минутным допуском это выдержит. Сразу после оплаты статус лучше запросить с основного узла."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -1499,7 +1737,8 @@
       "example": "SELECT application_name, state, replay_lag,\n       pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes\nFROM pg_stat_replication;\n-- Пример строки: replica_1 | streaming | 00:00:02 | 1048576\n-- По последней известной позиции осталось применить 1 МиБ WAL.\n-- Без подключённых реплик результат может быть пустым.",
       "question": "Как на основном сервере узнать, на сколько байт WAL каждая подключённая физическая реплика отстаёт по применению изменений?",
       "hint": "Сравни текущую позицию WAL основного сервера с replay_lsn из pg_stat_replication.",
-      "answer": "SELECT application_name, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes FROM pg_stat_replication;"
+      "answer": "SELECT application_name, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes FROM pg_stat_replication;",
+      "explanation": "Из текущей позиции WAL вычитаем позицию последнего применения на реплике. Разность 1 048 576 означает отставание по объёму на 1 МиБ."
     },
     "sources": [
       {
@@ -1527,7 +1766,15 @@
         "n": 12,
         "question": "Пользователь обновил профиль и сразу видит старые данные. Почему?",
         "answer": "Возможная причина — задержка репликации. Основной сервер уже подтвердил изменение, а чтение ушло на реплику, которая ещё не применила запись. Для чтения своего изменения после COMMIT можно обратиться к основному узлу или дождаться применения записи на выбранной реплике.",
-        "note": "Если чтение идёт с основного сервера, проверь кеш и снимок транзакции. Фиксированная пауза не гарантирует, что реплика догонит."
+        "note": "Если чтение идёт с основного сервера, проверь кеш и снимок транзакции. Фиксированная пауза не гарантирует, что реплика догонит.",
+        "examples": [
+          {
+            "title": "Как показать новое имя сразу после сохранения",
+            "lang": "Псевдокод",
+            "code": "primary.commit(user_id=7, name=\"Анна\")\nreplica.read_name(7)   # Ещё может вернуть «Аня»\nprimary.read_name(7)   # Новое чтение видит «Анна»",
+            "result": "Приложение направляет первое чтение после записи на основной узел. Если этот запрос тоже вернул старое имя, проверь кеш и снимок транзакции."
+          }
+        ]
       }
     ]
   },
@@ -1581,7 +1828,8 @@
       "example": "CREATE TEMP TABLE orders_index_types_demo (\n    order_id bigint,\n    order_date date,\n    tags text[],\n    delivery_window daterange,\n    order_code text\n);\n\n-- B-tree: диапазон дат, order_date имеет тип date.\nCREATE INDEX orders_date_btree ON orders_index_types_demo USING BTREE (order_date);\n-- WHERE order_date >= DATE '2026-11-01' AND order_date < DATE '2026-12-01'\n\n-- Hash: точное совпадение.\nCREATE INDEX orders_order_id_hash ON orders_index_types_demo USING HASH (order_id);\n-- WHERE order_id = 314\n\n-- GIN: tags имеет тип text[].\nCREATE INDEX orders_tags_idx ON orders_index_types_demo USING GIN (tags);\n-- WHERE tags @> ARRAY['gift']\n\n-- BRIN: альтернатива для большой таблицы, упорядоченной примерно по дате.\nCREATE INDEX orders_date_brin ON orders_index_types_demo USING BRIN (order_date);\n\n-- GiST: delivery_window имеет тип daterange.\nCREATE INDEX orders_delivery_window_idx ON orders_index_types_demo USING GIST (delivery_window);\n-- WHERE delivery_window && daterange('2026-12-11', '2026-12-13', '[)')\n\n-- SP-GiST: order_code имеет тип text.\nCREATE INDEX orders_code_idx ON orders_index_types_demo USING SPGIST (order_code);\n-- WHERE order_code ^@ 'MSK-'",
       "question": "В таблице shipments коды отправлений хранятся в столбце tracking_code типа text. Напиши SQL для создания SP-GiST-индекса shipments_tracking_code_idx и условие поиска кодов, начинающихся с SPB-.",
       "hint": "В CREATE INDEX укажи метод SPGIST, а в WHERE используй оператор «начинается с».",
-      "answer": "CREATE INDEX shipments_tracking_code_idx\nON shipments USING SPGIST (tracking_code);\n\n-- Условие поиска:\nWHERE tracking_code ^@ 'SPB-';"
+      "answer": "CREATE INDEX shipments_tracking_code_idx\nON shipments USING SPGIST (tracking_code);\n\nSELECT tracking_code FROM shipments\nWHERE tracking_code ^@ 'SPB-';",
+      "explanation": "Класс SP-GiST для text поддерживает поиск по префиксу. Код SPB-314 подходит, а MSK-314 — нет."
     },
     "sources": [
       {
@@ -1636,8 +1884,24 @@
     },
     "interview": {
       "question": "Как выбрать тип индекса в PostgreSQL?",
-      "answer": "Сначала смотрю на тип столбца и операторы запроса. Для равенства и диапазонов обычно подходит B-tree, для поиска тега в массиве — GIN с подходящим оператором. Выбор плана проверяю через EXPLAIN."
-    }
+      "answer": "Сначала смотрю на тип столбца и операторы запроса. Для равенства и диапазонов обычно подходит B-tree, для поиска тега в массиве — GIN с подходящим оператором. Выбор плана проверяю через EXPLAIN.",
+      "examples": [
+        {
+          "title": "Поиск по дате и по тегу",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE order_tags(id int, day date, tags text[]);\nINSERT INTO order_tags VALUES\n  (314, '2026-11-01', ARRAY['gift']), (315, '2026-11-03', ARRAY['sale']);\nCREATE INDEX ON order_tags(day);             -- B-tree\nCREATE INDEX ON order_tags USING gin(tags); -- GIN\nSELECT id FROM order_tags\nWHERE day >= DATE '2026-11-01' AND day < DATE '2026-12-01'\n  AND tags @> ARRAY['gift'];",
+          "result": "Оба заказа сделаны в ноябре, но тег gift есть только у № 314. B-tree поддерживает отбор по диапазону дат, GIN — проверку вхождения тега. Конкретный план зависит от объёма и статистики."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Hash для равенства, B-tree для диапазона",
+        "lang": "PostgreSQL",
+        "code": "CREATE TEMP TABLE by_date(id int, day date);\nINSERT INTO by_date VALUES (314,'2026-11-12'), (315,'2026-11-13');\nCREATE INDEX ON by_date USING hash(id);\nCREATE INDEX ON by_date USING btree(day);\n\nSELECT id FROM by_date WHERE id = 314;\nSELECT id FROM by_date WHERE day >= DATE '2026-11-12' ORDER BY id;",
+        "result": "Первый запрос вернёт 314, второй — 314 и 315. Hash подходит под равенство. Диапазон потребует упорядоченных ключей, поэтому для даты выбран B-tree. B-tree также поддерживает равенство."
+      }
+    ]
   },
   {
     "id": "btree-index",
@@ -1716,7 +1980,15 @@
     "answer": "Нет. Можно спуститься к началу диапазона один раз и читать соседние записи по порядку до конца диапазона.",
     "interview": {
       "question": "Что такое B-tree индекс?",
-      "answer": "B-tree — индекс в виде сбалансированного дерева с упорядоченными ключами. Все листья находятся на одной глубине, а на каждом уровне мы выбираем одну из нескольких ветвей, поэтому высота дерева и время поиска первого ключа растут как O(log N). Например, для заказов с номерами от 314 до 320 достаточно найти начало диапазона и дальше читать ключи подряд."
+      "answer": "B-tree — индекс в виде сбалансированного дерева с упорядоченными ключами. Все листья находятся на одной глубине, а на каждом уровне мы выбираем одну из нескольких ветвей, поэтому высота дерева и время поиска первого ключа растут как O(log N). Например, для заказов с номерами от 314 до 320 достаточно найти начало диапазона и дальше читать ключи подряд.",
+      "examples": [
+        {
+          "title": "Один спуск к началу диапазона",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE keys_demo AS\nSELECT id FROM generate_series(1, 10000) AS s(id);\nCREATE INDEX ON keys_demo(id);\nANALYZE keys_demo;\n\nEXPLAIN (ANALYZE, COSTS OFF)\nSELECT id FROM keys_demo WHERE id BETWEEN 314 AND 320\nORDER BY id;",
+          "result": "Запрос находит 7 строк. При индексном просмотре B-tree позволяет спуститься к 314 один раз и пройти до 320 по соседним ключам. В плане ищи границы в Index Cond и фактическое число строк."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -1724,7 +1996,8 @@
       "example": "CREATE TEMP TABLE demo_btree_orders AS\nSELECT n AS order_id, n * 10 AS amount\nFROM generate_series(1, 100000) AS g(n);\n\nCREATE INDEX demo_order_idx ON demo_btree_orders (order_id);\nANALYZE demo_btree_orders;\n\nEXPLAIN (ANALYZE, BUFFERS)\nSELECT * FROM demo_btree_orders\nWHERE order_id BETWEEN 314 AND 320;\n-- Запрос находит 7 строк. В плане ищи demo_order_idx\n-- и границы диапазона в Index Cond. Конкретный план может отличаться.",
       "question": "Как явно указать B-tree при создании индекса по order_id в demo_btree_orders?",
       "hint": "Укажи тип индекса после имени таблицы через USING.",
-      "answer": "CREATE INDEX demo_order_idx ON demo_btree_orders USING btree (order_id);"
+      "answer": "CREATE INDEX demo_order_idx ON demo_btree_orders USING btree (order_id);",
+      "explanation": "Индекс упорядочит ключи order_id. USING btree явно задаёт тип, который PostgreSQL выбрал бы по умолчанию."
     },
     "sources": [
       {
@@ -1758,7 +2031,14 @@
         "question": "Как ускорить поиск email LIKE '%@gmail.com' в PostgreSQL?",
         "answer": "Из-за начального % обычный B-tree по email не даёт узкого диапазона для поиска. Создам индекс на выражении reverse(email) и перепишу условие как reverse(email) LIKE 'moc.liamg@%'. Теперь известен префикс, и планировщик может ограничить диапазон ключей.",
         "note": "Точное название — индекс на выражении. Для LIKE при локали, отличной от C, полезен text_pattern_ops. Если Gmail встречается очень часто, проверь план через EXPLAIN (ANALYZE, BUFFERS). На трёх строках ожидаем последовательный просмотр.",
-        "sql": "CREATE TEMP TABLE demo_mail(email text);\nINSERT INTO demo_mail VALUES ('a@gmail.com'), ('b@mail.ru'), ('c@gmail.com.ru');\nCREATE INDEX demo_mail_suffix ON demo_mail (reverse(email) text_pattern_ops);\nSELECT * FROM demo_mail WHERE reverse(email) LIKE 'moc.liamg@%';\n-- Только a@gmail.com. Условие чувствительно к регистру."
+        "examples": [
+          {
+            "title": "Из суффикса в префикс",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE demo_mail(email text);\nINSERT INTO demo_mail VALUES ('a@gmail.com'), ('b@mail.ru'), ('c@gmail.com.ru');\nCREATE INDEX demo_mail_suffix ON demo_mail (reverse(email) text_pattern_ops);\nSELECT * FROM demo_mail WHERE reverse(email) LIKE 'moc.liamg@%';\n-- Только a@gmail.com. Условие чувствительно к регистру.",
+            "result": "Подходит только a@gmail.com. После разворота строка начинается с moc.liamg@. Адрес c@gmail.com.ru начинается с ur. и не проходит фильтр."
+          }
+        ]
       }
     ]
   },
@@ -1815,7 +2095,8 @@
       "example": "-- Выполни один раз в учебной БД, где схемы acid_demo ещё нет.\nCREATE SCHEMA acid_demo;\n\nCREATE TABLE acid_demo.inventory (\n    product_id bigint PRIMARY KEY,\n    stock integer NOT NULL CHECK (stock >= 0)\n);\n\nCREATE TABLE acid_demo.orders (\n    order_id bigint PRIMARY KEY,\n    product_id bigint NOT NULL REFERENCES acid_demo.inventory (product_id)\n);\n\nINSERT INTO acid_demo.inventory VALUES (42, 5), (99, 0);\n\n-- Атомарность: товара 99 нет в наличии.\nBEGIN;\nINSERT INTO acid_demo.orders VALUES (314, 99);\nUPDATE acid_demo.inventory\nSET stock = stock - 1\nWHERE product_id = 99 AND stock > 0;\n-- UPDATE 0 — приложение проверяет число строк и отменяет заказ.\nROLLBACK;\nSELECT * FROM acid_demo.orders WHERE order_id = 314; -- 0 строк\n\n-- Проверка CHECK: выполни эту команду отдельно, вне BEGIN.\n-- UPDATE acid_demo.inventory SET stock = -1 WHERE product_id = 42;\n-- PostgreSQL отклонит изменение.\n\n-- Изоляция: выполни команды в двух подключениях к той же БД.\n-- Сеанс A:\nBEGIN;\nUPDATE acid_demo.inventory SET stock = 4 WHERE product_id = 42;\n\n-- Сеанс B:\nBEGIN ISOLATION LEVEL READ COMMITTED;\nSELECT stock FROM acid_demo.inventory WHERE product_id = 42; -- 5\n\n-- Сеанс A:\nCOMMIT;\n\n-- Сеанс B:\nSELECT stock FROM acid_demo.inventory WHERE product_id = 42; -- 4\nCOMMIT;\n\n-- Долговечность при стандартных настройках PostgreSQL.\nBEGIN;\nINSERT INTO acid_demo.orders VALUES (315, 42);\nCOMMIT;\n-- После восстановления от сбоя процесса следующий запрос вернёт заказ.\nSELECT * FROM acid_demo.orders WHERE order_id = 315;",
       "question": "В учебной схеме acid_demo внутри транзакции создали заказ, но UPDATE остатка изменил 0 строк. Напиши команду, которая завершит транзакцию и отменит создание заказа.",
       "hint": "Нужно отменить все изменения после BEGIN.",
-      "answer": "ROLLBACK;"
+      "answer": "ROLLBACK;",
+      "explanation": "ROLLBACK отменит и создание заказа в этой транзакции. Нулевое число обновлённых строк само по себе не вызывает ошибку."
     },
     "sources": [
       {
@@ -1875,8 +2156,24 @@
     },
     "interview": {
       "question": "Что означает ACID?",
-      "answer": "ACID — четыре свойства транзакций. Атомарность означает «всё или ничего», согласованность — соблюдение правил целостности, долговечность — сохранение подтверждённых изменений после сбоя. Уровень изоляции определяет, какие изменения параллельных транзакций видны друг другу и какие аномалии допустимы, например неповторяемое чтение."
-    }
+      "answer": "ACID — четыре свойства транзакций. Атомарность означает «всё или ничего», согласованность — соблюдение правил целостности, долговечность — сохранение подтверждённых изменений после сбоя. Уровень изоляции определяет, какие изменения параллельных транзакций видны друг другу и какие аномалии допустимы, например неповторяемое чтение.",
+      "examples": [
+        {
+          "title": "Две части одного перевода",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_wallet (\n  id int PRIMARY KEY, balance int CHECK (balance >= 0)\n);\nINSERT INTO demo_wallet VALUES (1, 500), (2, 100);\nBEGIN;\nUPDATE demo_wallet SET balance = balance - 200 WHERE id = 1;\nUPDATE demo_wallet SET balance = balance + 200 WHERE id = 2;\nCOMMIT;\nSELECT * FROM demo_wallet ORDER BY id;",
+          "result": "Остатки 300 и 300. COMMIT фиксирует оба изменения вместе, CHECK запрещает отрицательный остаток. Другой сеанс при READ COMMITTED не увидел бы половину перевода в общей таблице. Здесь для упражнения взята временная таблица."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Что переживёт сбой",
+        "lang": "Псевдокод",
+        "code": "accounts = [500, 100]  # обычная журналируемая таблица\nbegin()\ntransfer(1, 2, 200)\ncommit()               # получено подтверждение\ncrash_and_recover()\nread_balances()        # [300, 300]",
+        "result": "Если журнал надёжно записан и диск исправен, после перезапуска перевод сохранится. Это долговечность (D)."
+      }
+    ]
   },
   {
     "id": "transaction-isolation",
@@ -1929,7 +2226,8 @@
       "example": "-- Настройка в учебной базе. Выполни один раз перед опытом.\nCREATE TABLE isolation_demo_mart_versions (\n    version_id integer PRIMARY KEY,\n    available_for_rollback boolean NOT NULL\n);\nINSERT INTO isolation_demo_mart_versions VALUES (7, true), (8, true);\n\n-- Открой два сеанса и начни транзакции в обоих.\nBEGIN ISOLATION LEVEL SERIALIZABLE;\n\n-- Пока ни один сеанс не сделал COMMIT:\n-- Сеанс A выполнит запрос как написано.\n-- Сеанс B выполнит тот же запрос, подставив 8 вместо 7.\n-- Условие в WHERE выполняет проверку прямо в SQL.\nUPDATE isolation_demo_mart_versions\nSET available_for_rollback = false\nWHERE version_id = 7\n  AND available_for_rollback\n  AND (SELECT count(*) FROM isolation_demo_mart_versions\n       WHERE available_for_rollback) > 1;\n\n-- Попробуй зафиксировать изменения в обоих сеансах.\nCOMMIT;\n-- Одну транзакцию PostgreSQL отклонит с 40001.\n-- При повторе всей транзакции доступна только одна версия.\n-- Условие не выполнится и UPDATE затронет 0 строк.",
       "question": "Задача очистки получила 40001 после проверки числа версий. Какую строку BEGIN нужно использовать для новой попытки и что нужно сделать после неё?",
       "hint": "Повтор сохраняет уровень изоляции и заново принимает решение по текущим данным.",
-      "answer": "BEGIN ISOLATION LEVEL SERIALIZABLE;\n-- Заново выполнить проверку и условное обновление, затем COMMIT."
+      "answer": "BEGIN ISOLATION LEVEL SERIALIZABLE;\n-- Заново выполнить проверку и условное обновление, затем COMMIT.",
+      "explanation": "После отката неудачной транзакции начни новую. Снимок и результаты проверки могут измениться, поэтому повтори все операции."
     },
     "sources": [
       {
@@ -1989,8 +2287,24 @@
     },
     "interview": {
       "question": "Чем READ COMMITTED отличается от REPEATABLE READ в PostgreSQL?",
-      "answer": "В READ COMMITTED каждый запрос получает новый снимок, поэтому второе чтение может увидеть изменения другого сеанса. В REPEATABLE READ запросы используют снимок, полученный в начале первого запроса к данным, и продолжают видеть прежнюю версию данных другого сеанса."
-    }
+      "answer": "В READ COMMITTED каждый запрос получает новый снимок, поэтому второе чтение может увидеть изменения другого сеанса. В REPEATABLE READ запросы используют снимок, полученный в начале первого запроса к данным, и продолжают видеть прежнюю версию данных другого сеанса.",
+      "examples": [
+        {
+          "title": "Два чтения в одной транзакции",
+          "lang": "Псевдокод",
+          "code": "A.begin(level)              # выбери уровень из примера\nA.read(\"orders_count\")      # 100\nB.write(\"orders_count\", 120)\nB.commit()\nA.read(\"orders_count\")      # 120 или 100\nA.commit()",
+          "result": "При READ COMMITTED второй запрос видит 120. При REPEATABLE READ он использует снимок первого чтения и снова видит 100."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Обновление пока не зафиксировано",
+        "lang": "Псевдокод",
+        "code": "# Первоначально подтверждено 100 заказов\nB.begin()\nB.write(\"orders_count\", 120)\nA.begin(\"READ UNCOMMITTED\")\nA.read(\"orders_count\")  # 100\nB.commit()\nA.read(\"orders_count\")  # 120\nA.commit()",
+        "result": "В PostgreSQL READ UNCOMMITTED ведёт себя как READ COMMITTED. До фиксации чужая запись скрыта, после неё видна новому запросу."
+      }
+    ]
   },
   {
     "id": "cap",
@@ -2104,14 +2418,38 @@
     },
     "interview": {
       "question": "Что утверждает теорема CAP?",
-      "answer": "При сетевом разделении распределённая система не может одновременно гарантировать согласованность в смысле единой копии данных и доступность каждого запроса к работающему узлу. Например, изолированная реплика может ответить старым остатком или не выдать его до восстановления связи."
+      "answer": "При сетевом разделении распределённая система не может одновременно гарантировать согласованность в смысле единой копии данных и доступность каждого запроса к работающему узлу. Например, изолированная реплика может ответить старым остатком или не выдать его до восстановления связи.",
+      "examples": [
+        {
+          "title": "Два варианта ответа изолированного узла",
+          "lang": "Псевдокод",
+          "code": "A.stock = B.stock = 3\ndisconnect(A, B)\nA.commit(stock = 0)\nif require_latest and not B.can_verify():\n    return unavailable()\nreturn B.stock  # 3",
+          "result": "Если B не может проверить остаток, строгая проверка блокирует ответ. При допуске устаревших данных B вернёт 3, хотя A уже подтвердил 0."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 20,
         "question": "Как репликация связана с теоремой CAP?",
         "answer": "При сетевом разделении узлы могут продолжать работать, но перестать обмениваться изменениями. Если A подтвердил запись, изолированная реплика B не может одновременно гарантировать актуальное чтение и успешный ответ на каждый запрос. Ради строгой согласованности чтение придётся задержать или отклонить, а ради доступности можно допустить устаревший ответ.",
-        "note": "A подтвердил остаток 0, а B знает только 3. Для оформления заказа опасно полагаться на старый остаток. Для отчёта иногда допустимо показать 3 с отметкой о времени обновления. Наличие реплик само по себе не определяет CP или AP."
+        "note": "A подтвердил остаток 0, а B знает только 3. Для оформления заказа опасно полагаться на старый остаток. Для отчёта иногда допустимо показать 3 с отметкой о времени обновления. Наличие реплик само по себе не определяет CP или AP.",
+        "examples": [
+          {
+            "title": "Реплика не получила последнюю запись",
+            "lang": "Псевдокод",
+            "code": "B.stock = 3\ndisconnect(A, B)\nA.commit(stock = 0)       # клиент получил успех\nreport = B.read_local()   # 3\ncheckout = B.read_fresh() # нет подтверждения",
+            "result": "Пока связи нет, отчёт рискует вернуть старый остаток. Если для покупки обязательна проверка актуальности, придётся ждать или отказать в операции."
+          }
+        ]
+      }
+    ],
+    "examples": [
+      {
+        "title": "Отчёт с указанием свежести",
+        "lang": "Псевдокод",
+        "code": "B.last_sync = \"10:00\"\nB.sales = 100\ndisconnect(A, B)\nA.commit(sales = 120)\nreturn B.sales, B.last_sync",
+        "result": "Отчёт получит 100 продаж по состоянию на 10:00. Свежие данные с A ещё не дошли."
       }
     ]
   },
@@ -2201,7 +2539,15 @@
     "answer": "Чтение после подтверждения оплаты вернуло старый статус, поэтому нарушена C. На стороне реплики запись недоступна, поэтому для сервиса чтения и записи нет и гарантии A. Система может не гарантировать ни то ни другое.",
     "interview": {
       "question": "PostgreSQL — CP или AP?",
-      "answer": "Для одиночного PostgreSQL выбор CP или AP не возникает, а для кластера всё зависит от конфигурации. Если при разрыве сети сервис отказывает в чтении, когда не может гарантировать актуальность, это поведение ближе к CP. Отставшая реплика может вернуть старые данные, но запись на ней недоступна, поэтому назвать весь кластер AP нельзя."
+      "answer": "Для одиночного PostgreSQL выбор CP или AP не возникает, а для кластера всё зависит от конфигурации. Если при разрыве сети сервис отказывает в чтении, когда не может гарантировать актуальность, это поведение ближе к CP. Отставшая реплика может вернуть старые данные, но запись на ней недоступна, поэтому назвать весь кластер AP нельзя.",
+      "examples": [
+        {
+          "title": "Чтение и запись через физическую реплику",
+          "lang": "Псевдокод",
+          "code": "B.status[314] = \"Ждёт оплаты\"\ndisconnect(A, B)\nA.commit(order = 314, status = \"Оплачен\")\n# Приложению доступна только реплика B\nB.read_status(314)          # Ждёт оплаты\nB.change_city(314, \"Казань\") # отказ, только чтение",
+          "result": "Первое чтение после оплаты вернуло старое значение. Запись через эту реплику недоступна. Чтобы оценить систему по CAP, нужны условия и для чтения, и для записи."
+        }
+      ]
     },
     "sources": [
       {
@@ -2307,7 +2653,15 @@
     "answer": "Нет. Успешное переключение показывает, что кластер пережил один отказ. Если обе копии недоступны, клиент не получит итог, даже когда сам координатор работает.",
     "interview": {
       "question": "Greenplum — CP или AP?",
-      "answer": "При сетевом разделении Greenplum обычно описывают как систему с приоритетом согласованности, ближе к CP. Если координатор не видит ни нужный сегмент, ни его зеркало, запрос общей выручки завершится ошибкой вместо выдачи неполной суммы."
+      "answer": "При сетевом разделении Greenplum обычно описывают как систему с приоритетом согласованности, ближе к CP. Если координатор не видит ни нужный сегмент, ни его зеркало, запрос общей выручки завершится ошибкой вместо выдачи неполной суммы.",
+      "examples": [
+        {
+          "title": "Из чего складывается общий итог",
+          "lang": "Псевдокод",
+          "code": "first = 1000\nsecond = read_primary_or_promoted_mirror()\nif second is unavailable:\n    return error()\nreturn first + second  # 1000 + 500",
+          "result": "После переключения на актуальное зеркало запрос может вернуть 1 500 ₽. Если обе копии второй части недоступны, запрос завершится ошибкой. Выдать 1 000 ₽ за общий итог нельзя."
+        }
+      ]
     },
     "sources": [
       {
@@ -2382,7 +2736,8 @@
       "example": "-- Выполни один раз в учебной БД. Затем открой сеансы A и B.\nCREATE TABLE mvcc_demo_inventory (\n    product_id integer PRIMARY KEY,\n    stock integer NOT NULL\n);\nINSERT INTO mvcc_demo_inventory VALUES (42, 5);\n-- Подготовка должна быть зафиксирована до начала опыта.\n\n-- Сеанс A:\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT stock, xmin FROM mvcc_demo_inventory WHERE product_id = 42;\n\n-- Сеанс B:\nBEGIN;\nUPDATE mvcc_demo_inventory SET stock = 4 WHERE product_id = 42;\nCOMMIT;\n\n-- Сеанс A: по-прежнему 5 и прежний xmin.\nSELECT stock, xmin FROM mvcc_demo_inventory WHERE product_id = 42;\n\n-- Сеанс B: 4 и другой xmin.\nSELECT stock, xmin FROM mvcc_demo_inventory WHERE product_id = 42;\n\n-- Сеанс A:\nCOMMIT;\n\n-- Сеанс B: вне транзакции, после окончания чтения в A.\nVACUUM mvcc_demo_inventory;",
       "question": "В таблице mvcc_demo_inventory есть product_id и stock. Напиши SELECT, который покажет остаток и ID транзакции, создавшей видимую версию товара № 42.",
       "hint": "К stock добавь системный столбец с ID транзакции-создателя.",
-      "answer": "SELECT stock, xmin\nFROM mvcc_demo_inventory\nWHERE product_id = 42;"
+      "answer": "SELECT stock, xmin\nFROM mvcc_demo_inventory\nWHERE product_id = 42;",
+      "explanation": "После обновления старая версия показывает 5, новая — 4. xmin указывает на транзакцию, создавшую видимую версию. Конкретные значения ID зависят от сеанса."
     },
     "sources": [
       {
@@ -2442,7 +2797,15 @@
     },
     "interview": {
       "question": "Что такое MVCC в PostgreSQL?",
-      "answer": "MVCC хранит версии строк, а снимок определяет, какая версия видна конкретному запросу. Поэтому один запрос может ещё видеть старый остаток, когда другой уже читает новый. VACUUM освобождает место, когда старая версия больше не нужна."
+      "answer": "MVCC хранит версии строк, а снимок определяет, какая версия видна конкретному запросу. Поэтому один запрос может ещё видеть старый остаток, когда другой уже читает новый. VACUUM освобождает место, когда старая версия больше не нужна.",
+      "examples": [
+        {
+          "title": "Одна строка, две видимые версии",
+          "lang": "Псевдокод",
+          "code": "A.begin(\"REPEATABLE READ\")\nA.read_stock(42)             # 5, снимок открыт\nB.commit_stock(42, 4)\nC.read_stock(42)             # 4, новый снимок\nA.read_stock(42)             # 5\nA.commit()",
+          "result": "До завершения A версия с остатком 5 ещё нужна этому снимку. Когда ни один снимок больше не требует её, VACUUM сможет освободить место."
+        }
+      ]
     }
   },
   {
@@ -2493,7 +2856,8 @@
       "example": "-- Выполни в учебной базе, где схемы wal_demo ещё нет.\nCREATE SCHEMA wal_demo;\nCREATE TABLE wal_demo.orders (order_id bigint PRIMARY KEY);\n\nSELECT pg_current_wal_insert_lsn() AS before_insert;\n\nBEGIN;\nINSERT INTO wal_demo.orders VALUES (316);\nCOMMIT;\n\nSELECT pg_current_wal_insert_lsn() AS after_commit;\n-- after_commit находится дальше по журналу.\n-- WAL общий для экземпляра PostgreSQL: между замерами\n-- журнал мог пополниться и записями других сеансов.",
       "question": "На основном сервере вызвали pg_current_wal_insert_lsn() до INSERT в постоянную таблицу и после успешного COMMIT. Какой замер покажет более позднюю позицию в WAL и почему?",
       "hint": "Подумай, когда INSERT и COMMIT добавляют записи в WAL.",
-      "answer": "after_commit\n-- К этому замеру INSERT и COMMIT уже добавили записи в WAL."
+      "answer": "SELECT pg_current_wal_insert_lsn() AS after_commit;\n-- После COMMIT эта позиция больше, чем before_insert.",
+      "explanation": "Запись заказа и фиксация транзакции сдвигают позицию журнала вперёд. В разницу могут входить изменения других транзакций."
     },
     "sources": [
       {
@@ -2572,14 +2936,30 @@
     },
     "interview": {
       "question": "Что такое WAL и зачем он нужен?",
-      "answer": "WAL — журнал предзаписи. Запись об изменении сохраняется в журнале раньше, чем соответствующая страница данных попадает на диск. После сбоя PostgreSQL может повторить изменения по журналу."
+      "answer": "WAL — журнал предзаписи. Запись об изменении сохраняется в журнале раньше, чем соответствующая страница данных попадает на диск. После сбоя PostgreSQL может повторить изменения по журналу.",
+      "examples": [
+        {
+          "title": "Восстановление после контрольной точки",
+          "lang": "Псевдокод",
+          "code": "data_file = {314}          # уже на диске\nadd_to_memory(order = 315)\nflush_wal_through_commit(315)\nconfirm_to_client(315)\n# Сбой до записи страницы с заказом 315\nrecover_from_wal(data_file)",
+          "result": "Заказ № 314 уже сохранён. При восстановлении PostgreSQL повторит нужные изменения для № 315 из WAL. В таблице будут оба заказа."
+        }
+      ]
     },
     "dbMock": [
       {
         "n": 13,
         "question": "Как PostgreSQL обеспечивает Durability при отключении питания?",
         "answer": "При стандартных настройках перед успешным ответом на COMMIT PostgreSQL дожидается сохранения WAL до записи о фиксации на устойчивом носителе. Страницы самой таблицы могут ещё быть в памяти. При перезапуске база повторяет необходимые изменения из WAL, поэтому подтверждённая запись восстанавливается.",
-        "note": "Назови три этапа — сохранение журнала, подтверждение клиенту, восстановление после сбоя. Предполагаем исправное хранилище и включённые fsync и synchronous_commit. При synchronous_commit = off последние подтверждённые изменения можно потерять."
+        "note": "Назови три этапа — сохранение журнала, подтверждение клиенту, восстановление после сбоя. Предполагаем исправное хранилище и включённые fsync и synchronous_commit. При synchronous_commit = off последние подтверждённые изменения можно потерять.",
+        "examples": [
+          {
+            "title": "Порядок действий при обычном COMMIT",
+            "lang": "Псевдокод",
+            "code": "append_wal(change, commit_record)\nwait_until_durable(commit_record)\nreply(\"COMMIT\")\n# После сбоя, если диск исправен\nredo_missing_changes_from_wal()",
+            "result": "При стандартных настройках сервер подтверждает фиксацию после надёжного сохранения журнала. После сбоя он может восстановить ещё не записанные страницы данных."
+          }
+        ]
       }
     ]
   },
@@ -2626,7 +3006,8 @@
       "example": "-- Выполни в учебной папке без файла orders_storage_demo.parquet.\nCOPY (\n    SELECT * FROM (VALUES\n        (314, DATE '2026-11-26', 900, 'ул. Лесная'),\n        (315, DATE '2026-11-26', 600, 'ул. Садовая'),\n        (316, DATE '2026-11-27', 400, 'ул. Полевая')\n    ) AS orders(order_id, order_date, amount, delivery_address)\n) TO 'orders_storage_demo.parquet' (FORMAT PARQUET);\n\nSELECT SUM(amount) AS revenue\nFROM read_parquet('orders_storage_demo.parquet')\nWHERE order_date = DATE '2026-11-26';\n-- Результат: 1500. Для расчёта нужны order_date и amount.",
       "question": "Напиши запрос выручки за 27 ноября 2026 года к файлу orders_storage_demo.parquet.",
       "hint": "Используй SUM(amount), read_parquet и фильтр по order_date.",
-      "answer": "SELECT SUM(amount) AS revenue\nFROM read_parquet('orders_storage_demo.parquet')\nWHERE order_date = DATE '2026-11-27';\n-- Результат: 400."
+      "answer": "SELECT SUM(amount) AS revenue\nFROM read_parquet('orders_storage_demo.parquet')\nWHERE order_date = DATE '2026-11-27';\n-- Результат: 400.",
+      "explanation": "По дате отбираем нужные строки, затем суммируем amount. Для отчёта достаточно этих двух столбцов."
     },
     "sources": [
       {
@@ -2683,8 +3064,24 @@
     },
     "interview": {
       "question": "Чем колоночное хранение отличается от строкового?",
-      "answer": "При строковом хранении рядом лежат поля одной записи. При колоночном рядом лежат значения одного столбца, поэтому отчёт может читать только нужные поля, например суммы и даты заказов."
-    }
+      "answer": "При строковом хранении рядом лежат поля одной записи. При колоночном рядом лежат значения одного столбца, поэтому отчёт может читать только нужные поля, например суммы и даты заказов.",
+      "examples": [
+        {
+          "title": "Какие поля читает отчёт",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(order_id, order_date, amount, city) AS (\n  VALUES (101, DATE '2026-12-03', 900, 'Самара'),\n         (102, DATE '2026-12-04', 600, 'Казань')\n)\nSELECT SUM(amount) FROM orders\nWHERE order_date = DATE '2026-12-03';",
+          "result": "За 3 декабря сумма равна 900 ₽. Нужны только order_date и amount. Колоночный формат позволяет пропустить остальные столбцы. Пример показывает выбор полей, а не физическое чтение файла."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Среднее по всему файлу",
+        "lang": "PostgreSQL",
+        "code": "WITH orders(id, amount, city) AS (\n  VALUES (101, 900, 'Самара'), (102, 600, 'Казань')\n)\nSELECT AVG(amount) FROM orders;",
+        "result": "Средний заказ — 750 ₽. Для вычисления достаточно значений amount."
+      }
+    ]
   },
   {
     "id": "backups",
@@ -2751,7 +3148,8 @@
       "example": "# Нужны запущенный учебный PostgreSQL, клиентские утилиты в PATH\n# и подключение под ролью, которая может создавать базы.\n# Имена баз и файла должны быть свободны.\ncreatedb orders_demo\npsql -d orders_demo -v ON_ERROR_STOP=1 -c \"CREATE TABLE orders (order_id integer PRIMARY KEY); INSERT INTO orders VALUES (314);\"\n\npg_dump -Fc -f orders.dump orders_demo\ncreatedb orders_restore_test\npg_restore --exit-on-error -d orders_restore_test orders.dump\n\npsql -d orders_restore_test -c \"SELECT order_id FROM orders;\"\n# Ожидаемый результат: 314.",
       "question": "Есть архив orders.dump и уже создана пустая база orders_restore_check. Напиши команду восстановления в эту базу.",
       "hint": "В pg_restore флаг -d указывает базу назначения, а последний аргумент — файл архива.",
-      "answer": "pg_restore -d orders_restore_check orders.dump"
+      "answer": "pg_restore -d orders_restore_check orders.dump",
+      "explanation": "Команда читает архив и восстанавливает объекты в отдельную пустую базу orders_restore_check. Там можно проверить данные до их переноса."
     },
     "sources": [
       {
@@ -2821,7 +3219,15 @@
     },
     "interview": {
       "question": "Как восстановить случайно удалённые данные и сохранить новые записи?",
-      "answer": "Восстановлю физическую копию на отдельном экземпляре и применю WAL до момента перед ошибочной фиксацией. Затем сверю данные и перенесу в рабочую базу только пропавшие строки, чтобы сохранить изменения после ошибки."
+      "answer": "Восстановлю физическую копию на отдельном экземпляре и применю WAL до момента перед ошибочной фиксацией. Затем сверю данные и перенесу в рабочую базу только пропавшие строки, чтобы сохранить изменения после ошибки.",
+      "examples": [
+        {
+          "title": "Отобрать пропавшие строки после восстановления",
+          "lang": "PostgreSQL",
+          "code": "-- recovered имитирует копию до удаления, live — рабочую БД\nWITH recovered(id, dt) AS (\n  VALUES (314, DATE '2026-11-12'), (315, DATE '2026-11-13')\n), live(id) AS (VALUES (315), (401))\nSELECT r.id FROM recovered r\nWHERE r.dt >= DATE '2026-11-01' AND r.dt < DATE '2026-12-01'\n  AND NOT EXISTS (SELECT 1 FROM live l WHERE l.id = r.id);",
+          "result": "Возвращается только № 314. Запрос ничего не меняет. Сначала физическую копию восстанавливают отдельно до фиксации удаления. Затем сверяют найденные строки и переносят пропавшие заказы, сохраняя № 401."
+        }
+      ]
     }
   },
   {
@@ -2870,7 +3276,8 @@
       "example": "-- Нужен учебный кластер с двумя серверами после переключения.\n-- Выполни запрос в прямом подключении к A, затем к B.\nSELECT pg_is_in_recovery() AS in_recovery;\n\n-- Ожидается A: true (физическая реплика).\n-- Ожидается B: false (сервер вышел из режима восстановления).\n-- Если оба возвращают false, A не работает как ожидаемая\n-- физическая реплика. Проверь, какой узел принимает записи.",
       "question": "Напиши запрос для проверки на A и B. Как истолковать false на обоих серверах, если A должен быть физической репликой?",
       "hint": "Ищи функцию проверки режима восстановления. Для физической реплики ожидается true.",
-      "answer": "SELECT pg_is_in_recovery() AS in_recovery;\n-- false на A означает, что A не находится в режиме восстановления.\n-- Оба false требуют проверки ролей и маршрута записи."
+      "answer": "SELECT pg_is_in_recovery() AS in_recovery;\n-- false на A означает, что A не находится в режиме восстановления.\n-- Оба false требуют проверки ролей и маршрута записи.",
+      "explanation": "Для ожидаемой физической реплики A нужен true. Два false — повод проверить роли серверов и исключить одновременную запись в обе копии."
     },
     "sources": [
       {
@@ -2935,7 +3342,15 @@
     },
     "interview": {
       "question": "Что происходит при failover основного узла?",
-      "answer": "Сначала исключают запись на прежнем основном узле. Затем повышают реплику до основного и направляют на неё новые подключения. Вернувшийся узел приводят к истории нового основного и подключают как реплику."
+      "answer": "Сначала исключают запись на прежнем основном узле. Затем повышают реплику до основного и направляют на неё новые подключения. Вернувшийся узел приводят к истории нового основного и подключают как реплику.",
+      "examples": [
+        {
+          "title": "Кто принимает запись после аварии",
+          "lang": "Псевдокод",
+          "code": "block_writes(A)           # старый узел изолирован\npromote(B)                # реплика стала основной\nroute(\"orders-write\", B)\nrestore_as_replica(A, source = B)\nconnect(\"orders-write\")   # B",
+          "result": "После возвращения A прокси продолжает направлять запись на B. Узел A получает от B новые заказы, включая № 316."
+        }
+      ]
     }
   },
   {
@@ -2988,7 +3403,8 @@
       "example": "-- Учебный пример. Выполни в базе, где схемы batch_demo ещё нет.\nCREATE SCHEMA batch_demo;\nCREATE TABLE batch_demo.report_orders (order_id integer PRIMARY KEY);\nCREATE TABLE batch_demo.loaded_batches (batch_id integer PRIMARY KEY);\n\nBEGIN;\nINSERT INTO batch_demo.report_orders VALUES (314), (315), (316);\nINSERT INTO batch_demo.loaded_batches VALUES (27);\nCOMMIT;\n\n-- В рабочем сценарии проверка идёт после переподключения через orders-write.\nSELECT EXISTS (\n    SELECT 1\n    FROM batch_demo.loaded_batches\n    WHERE batch_id = 27\n) AS batch_loaded;\n-- Ожидаемый результат: true.",
       "question": "В batch_demo.loaded_batches одна строка на загруженную партию. Номер хранится в batch_id. Напиши запрос, который вернёт true или false для партии № 28.",
       "hint": "Внутри EXISTS найди строку по batch_id в таблице отметок.",
-      "answer": "SELECT EXISTS (\n    SELECT 1 FROM batch_demo.loaded_batches WHERE batch_id = 28\n) AS batch_loaded;\n-- В учебных данных результат false."
+      "answer": "SELECT EXISTS (\n    SELECT 1 FROM batch_demo.loaded_batches WHERE batch_id = 28\n) AS batch_loaded;\n-- В учебных данных результат false.",
+      "explanation": "EXISTS вернёт false, если в журнале нет партии 28. Доверять этой проверке можно, когда отметка и данные фиксируются одной транзакцией."
     },
     "sources": [
       {
@@ -3039,7 +3455,15 @@
     },
     "interview": {
       "question": "Что делать, если при COMMIT загрузки оборвалось соединение?",
-      "answer": "Переподключусь к действующему основному узлу и проверю отметку партии. Если отметка и данные записывались одной транзакцией, наличие отметки подтверждает загрузку на этом узле. При отсутствии отметки повторю загрузку безопасно для дублей."
+      "answer": "Переподключусь к действующему основному узлу и проверю отметку партии. Если отметка и данные записывались одной транзакцией, наличие отметки подтверждает загрузку на этом узле. При отсутствии отметки повторю загрузку безопасно для дублей.",
+      "examples": [
+        {
+          "title": "Как не загрузить партию дважды",
+          "lang": "Псевдокод",
+          "code": "# Ответ на COMMIT потерян, соединение вело к A\nold_connection.close()\ndb = connect(\"orders-write\")   # новый основной B\nif db.has_batch_marker(27):\n    return \"Уже загружено\"\nretry_idempotently(batch = 27)",
+          "result": "Если данные и отметка фиксировались вместе, отметка № 27 подтверждает загрузку на B. Повтор при её отсутствии должен учитывать возможные дубли, например через уникальный ключ партии."
+        }
+      ]
     }
   },
   {
@@ -3118,7 +3542,15 @@
     },
     "interview": {
       "question": "Что означает BASE?",
-      "answer": "BASE описывает подход, при котором система старается оставаться доступной, а данные могут временно расходиться. Состояние копии может меняться в фоне. Если новые записи прекратятся и обновления дойдут, копии сходятся."
+      "answer": "BASE описывает подход, при котором система старается оставаться доступной, а данные могут временно расходиться. Состояние копии может меняться в фоне. Если новые записи прекратятся и обновления дойдут, копии сходятся.",
+      "examples": [
+        {
+          "title": "Как сходятся копии выручки",
+          "lang": "Псевдокод",
+          "code": "replica.total = 10000\npublish(total = 12000)    # 09:00\nread(replica.total)       # 10000\napply_pending_updates()   # 09:03\nread(replica.total)       # 12000",
+          "result": "Отчёт доступен до завершения синхронизации. После доставки изменения копии сходятся на 12 000 ₽, если других записей не было."
+        }
+      ]
     }
   },
   {
@@ -3164,7 +3596,8 @@
       "example": "-- Выполни в учебной БД, где схемы dwh_demo ещё нет.\nCREATE SCHEMA dwh_demo;\nCREATE TABLE dwh_demo.products (\n    product_id integer PRIMARY KEY,\n    category text NOT NULL\n);\nCREATE TABLE dwh_demo.returns (\n    return_id integer PRIMARY KEY,\n    product_id integer NOT NULL REFERENCES dwh_demo.products (product_id),\n    refund_amount numeric(10,2) NOT NULL\n);\n\nINSERT INTO dwh_demo.products VALUES (10, 'Электроника'), (20, 'Одежда');\nINSERT INTO dwh_demo.returns VALUES (1, 10, 300), (2, 10, 200), (3, 20, 150);\n\nSELECT p.category, SUM(r.refund_amount) AS total_refunds\nFROM dwh_demo.returns AS r\nJOIN dwh_demo.products AS p ON r.product_id = p.product_id\nGROUP BY p.category;\n-- Электроника: 500.00, Одежда: 150.00.",
       "question": "Есть таблицы dwh_demo.returns (return_id, product_id, refund_amount) и dwh_demo.products (product_id, category). Какую агрегатную функцию нужно использовать, чтобы получить количество возвратов по категориям после JOIN по product_id?",
       "hint": "Для количества строк используется COUNT(*). Связь по product_id и группировка по категории остаются.",
-      "answer": "SELECT p.category, COUNT(*) AS refund_count\nFROM dwh_demo.returns AS r\nJOIN dwh_demo.products AS p ON r.product_id = p.product_id\nGROUP BY p.category;\n-- Электроника: 2, Одежда: 1."
+      "answer": "SELECT p.category, COUNT(*) AS refund_count\nFROM dwh_demo.returns AS r\nJOIN dwh_demo.products AS p ON r.product_id = p.product_id\nGROUP BY p.category;\n-- Электроника: 2, Одежда: 1.",
+      "explanation": "После соединения каждая строка по-прежнему представляет один возврат. COUNT(*) даёт количество таких строк по каждой категории."
     },
     "sources": [
       {
@@ -3200,8 +3633,24 @@
     },
     "interview": {
       "question": "Зачем нужно хранилище данных?",
-      "answer": "DWH собирает и согласует данные для аналитики. Например, возвраты дают сумму, каталог — категорию, а в хранилище можно связать их по товару и посчитать возвраты по категориям."
-    }
+      "answer": "DWH собирает и согласует данные для аналитики. Например, возвраты дают сумму, каталог — категорию, а в хранилище можно связать их по товару и посчитать возвраты по категориям.",
+      "examples": [
+        {
+          "title": "Возвраты по категориям",
+          "lang": "PostgreSQL",
+          "code": "WITH refunds(product_id, amount) AS (\n  VALUES (1, 300), (2, 200), (3, 150)\n), products(product_id, category, brand) AS (\n  VALUES (1, 'Электроника', 'A'), (2, 'Электроника', 'B'),\n         (3, 'Одежда', 'A')\n)\nSELECT p.category, SUM(r.amount) AS total\nFROM refunds r JOIN products p USING (product_id)\nGROUP BY p.category ORDER BY total DESC;",
+          "result": "По product_id находим категорию каждого товара. Электроника даёт 300 + 200 = 500 ₽, одежда — 150 ₽."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Возвраты по брендам",
+        "lang": "PostgreSQL",
+        "code": "WITH refunds(product_id, amount) AS (\n  VALUES (1, 300), (2, 200), (3, 150)\n), products(product_id, category, brand) AS (\n  VALUES (1, 'Электроника', 'A'), (2, 'Электроника', 'B'),\n         (3, 'Одежда', 'A')\n)\nSELECT p.brand, SUM(r.amount) AS total\nFROM refunds r JOIN products p USING (product_id)\nGROUP BY p.brand ORDER BY total DESC;",
+        "result": "У бренда A два возврата на 450 ₽ в сумме, у B один на 200 ₽. Для каждой позиции каталог должен давать одну строку при соединении."
+      }
+    ]
   },
   {
     "id": "dwh-architecture",
@@ -3252,7 +3701,8 @@
       "example": "-- Выполни в учебной БД, где схемы dwh_layers_demo ещё нет.\nCREATE SCHEMA dwh_layers_demo;\nCREATE TABLE dwh_layers_demo.raw_returns (\n    return_id integer PRIMARY KEY,\n    return_date date NOT NULL,\n    category text NOT NULL,\n    refund_amount_text text NOT NULL\n);\nINSERT INTO dwh_layers_demo.raw_returns VALUES\n    (1, DATE '2026-12-01', 'Электроника', '1 200,50'),\n    (2, DATE '2026-12-01', 'Электроника', '300,00'),\n    (3, DATE '2026-12-01', 'Одежда', '150,00');\n\n-- Учебные строки имеют одинаковый формат и обычные пробелы.\nCREATE TABLE dwh_layers_demo.clean_returns AS\nSELECT return_id, return_date, category,\n       REPLACE(REPLACE(refund_amount_text, ' ', ''), ',', '.')::numeric(12,2)\n           AS refund_amount\nFROM dwh_layers_demo.raw_returns;\n\nCREATE TABLE dwh_layers_demo.daily_refunds AS\nSELECT return_date, category, SUM(refund_amount) AS total_refunds\nFROM dwh_layers_demo.clean_returns\nGROUP BY return_date, category;\n\nSELECT * FROM dwh_layers_demo.daily_refunds ORDER BY category;\n-- За 1 декабря: электроника 1500.50, одежда 150.00.",
       "question": "В dwh_layers_demo.clean_returns одна строка соответствует возврату. Есть столбцы return_date, category и refund_amount. Какие поля нужны в SELECT и GROUP BY для суммы возвратов по категориям за весь период?",
       "hint": "Для одной строки на категорию оставь только категорию и агрегат суммы.",
-      "answer": "SELECT category, SUM(refund_amount) AS total_refunds\nFROM dwh_layers_demo.clean_returns\nGROUP BY category;"
+      "answer": "SELECT category, SUM(refund_amount) AS total_refunds\nFROM dwh_layers_demo.clean_returns\nGROUP BY category;",
+      "explanation": "В GROUP BY оставляем только категорию. Если добавить дату, получим отдельную сумму на каждый день."
     },
     "sources": [
       {
@@ -3287,8 +3737,24 @@
     },
     "interview": {
       "question": "Зачем в DWH выделяют слои?",
-      "answer": "Слои разделяют приём данных, очистку и подготовку к отчёту. Сырые данные позволяют проверить, что прислал источник, очищенные — работать с корректными типами, витрина — получать нужные показатели."
-    }
+      "answer": "Слои разделяют приём данных, очистку и подготовку к отчёту. Сырые данные позволяют проверить, что прислал источник, очищенные — работать с корректными типами, витрина — получать нужные показатели.",
+      "examples": [
+        {
+          "title": "От строки источника до суммы в витрине",
+          "lang": "PostgreSQL",
+          "code": "WITH raw_data(id, txt) AS (\n  VALUES (1, '1 200,50'), (2, '300,00')\n), cleaned AS (\n  SELECT id, replace(replace(txt, ' ', ''), ',', '.')::numeric\n    AS amount FROM raw_data\n)\nSELECT SUM(amount) AS total FROM cleaned;",
+          "result": "В cleaned убрали пробел и заменили запятую точкой, затем привели текст к числу. Витрина получит 1 500,50 ₽. CTE показывают логику шагов без записи промежуточных таблиц."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Сверка первичной и очищенной записи",
+        "lang": "PostgreSQL",
+        "code": "WITH raw_data(id, txt) AS (VALUES (1, '1 200,50')),\ncleaned(id, amount) AS (VALUES (1, 1200.50))\nSELECT r.id, r.txt, c.amount FROM raw_data r\nJOIN cleaned c ON c.id = r.id WHERE r.id = 1;",
+        "result": "Видны исходная строка «1 200,50» и число 1200.50. Источник проверяем по записи в сыром слое raw_data."
+      }
+    ]
   },
   {
     "id": "normalization",
@@ -3419,8 +3885,24 @@
     },
     "interview": {
       "question": "Что такое нормализация и зачем она нужна?",
-      "answer": "Нормализация организует данные в связанных таблицах с учётом зависимостей между полями. Это уменьшает дублирование и помогает избежать расхождений. Например, текущее имя меняем один раз в таблице клиентов."
-    }
+      "answer": "Нормализация организует данные в связанных таблицах с учётом зависимостей между полями. Это уменьшает дублирование и помогает избежать расхождений. Например, текущее имя меняем один раз в таблице клиентов.",
+      "examples": [
+        {
+          "title": "Одна запись клиента на два заказа",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(order_id, customer_id) AS (\n  VALUES (101, 7), (102, 7)\n), customers(customer_id, name) AS (VALUES (7, 'Анна Петрова'))\nSELECT order_id, name FROM orders\nJOIN customers USING (customer_id) ORDER BY order_id;",
+          "result": "Оба заказа получают текущее имя из одной строки customers. При смене фамилии обновить достаточно одну строку."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Смена телефона для трёх заказов",
+        "lang": "PostgreSQL",
+        "code": "CREATE TEMP TABLE demo_contacts(id int PRIMARY KEY, phone text);\nINSERT INTO demo_contacts VALUES (7,'111');\nUPDATE demo_contacts SET phone = '222' WHERE id = 7;\nWITH orders(order_id, customer_id) AS (\n  VALUES (101,7), (102,7), (103,7)\n)\nSELECT o.order_id, c.phone FROM orders o\nJOIN demo_contacts c ON c.id = o.customer_id\nORDER BY o.order_id;",
+        "result": "Изменена одна строка клиента № 7. Теперь у всех трёх заказов при чтении указан телефон 222."
+      }
+    ]
   },
   {
     "id": "normalization-1nf",
@@ -3540,8 +4022,24 @@
     },
     "interview": {
       "question": "Что такое первая нормальная форма?",
-      "answer": "В 1НФ каждое поле строки содержит одно значение предусмотренного вида. Например, позиции заказа записываю отдельными строками, где товар и количество лежат в своих столбцах."
-    }
+      "answer": "В 1НФ каждое поле строки содержит одно значение предусмотренного вида. Например, позиции заказа записываю отдельными строками, где товар и количество лежат в своих столбцах.",
+      "examples": [
+        {
+          "title": "По одной строке на позицию заказа",
+          "lang": "PostgreSQL",
+          "code": "WITH order_items(order_id, line_no, product, quantity) AS (\n  VALUES (101, 1, 'Чай', 2), (101, 2, 'Кружка', 1)\n)\nSELECT quantity FROM order_items\nWHERE order_id = 101 AND line_no = 2;",
+          "result": "Получаем 1 кружку. Название товара и количество хранятся в отдельных полях, позицию определяет пара (order_id, line_no)."
+        }
+      ]
+    },
+    "examples": [
+      {
+        "title": "Добавить вторую позицию к кофе",
+        "lang": "PostgreSQL",
+        "code": "CREATE TEMP TABLE demo_items(\n  order_id int, line_no int, product text, quantity int,\n  PRIMARY KEY (order_id, line_no)\n);\nINSERT INTO demo_items VALUES (102, 1, 'Кофе', 1);\nINSERT INTO demo_items VALUES (102, 2, 'Печенье', 3)\nRETURNING *;",
+        "result": "Вернётся строка (102, 2, Печенье, 3). У кофе и печенья общий заказ, но разные номера позиций."
+      }
+    ]
   },
   {
     "id": "normalization-2nf",
@@ -3665,7 +4163,7 @@
     ],
     "question": "У заказа № 102 один комментарий курьеру на весь заказ. В какой таблице его хранить и почему?",
     "hint": "Проверь, нужен ли номер позиции, чтобы определить комментарий.",
-    "answer": "В orders, в строке заказа № 102. Комментарий определяет order_id, как и дату.",
+    "answer": "В orders, в строке заказа № 102. Комментарий для всего заказа зависит от order_id, как и дата заказа.",
     "sources": [
       {
         "section": "Онлайн-курс",
@@ -3714,7 +4212,15 @@
     },
     "interview": {
       "question": "Что такое вторая нормальная форма?",
-      "answer": "Таблица в 2НФ уже находится в 1НФ, а поля вне возможных ключей зависят от каждого возможного ключа целиком. Дату определяет только номер заказа, поэтому храню её в заказе, а позицию отличаю по паре номера заказа и номера позиции."
+      "answer": "Таблица в 2НФ уже находится в 1НФ, а поля вне возможных ключей зависят от каждого возможного ключа целиком. Дату определяет только номер заказа, поэтому храню её в заказе, а позицию отличаю по паре номера заказа и номера позиции.",
+      "examples": [
+        {
+          "title": "Дата общая для всех позиций заказа",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(order_id, dt, courier_note) AS (\n  VALUES (102, DATE '2026-12-04', 'Позвонить')\n), order_items(order_id, line_no, product) AS (\n  VALUES (102, 1, 'Кофе'), (102, 2, 'Печенье')\n)\nSELECT i.line_no, i.product, o.dt, o.courier_note\nFROM order_items i JOIN orders o USING (order_id)\nORDER BY i.line_no;",
+          "result": "Обе позиции получают дату 4 декабря и комментарий «Позвонить» из заказа № 102. Эти поля зависят только от order_id. Для поиска печенья нужен и второй компонент ключа — line_no = 2."
+        }
+      ]
     }
   },
   {
@@ -3814,7 +4320,8 @@
       "example": "WITH orders (order_id, customer_id) AS (\n    VALUES (101, 7), (102, 7)\n), customers (customer_id, customer_name) AS (\n    VALUES (7, 'Анна Петрова')\n)\nSELECT o.order_id, c.customer_name\nFROM orders AS o\nJOIN customers AS c ON c.customer_id = o.customer_id\nWHERE o.order_id = 102;\n-- Результат: 102 | Анна Петрова.",
       "question": "В orders есть order_id и customer_id. В customers есть customer_id и customer_name. Какое условие JOIN связывает таблицы?",
       "hint": "Сравни одинаковые идентификаторы клиента в обеих таблицах.",
-      "answer": "ON c.customer_id = o.customer_id"
+      "answer": "ON c.customer_id = o.customer_id",
+      "explanation": "У заказа № 102 клиент 7. По этому ключу получаем имя Анна Петрова из customers."
     },
     "sources": [
       {
@@ -3864,7 +4371,15 @@
     },
     "interview": {
       "question": "Что такое третья нормальная форма?",
-      "answer": "Для таблицы с одним возможным ключом в 3НФ неключевые поля зависят от всего ключа и не зависят от него через другие неключевые поля. Например, номер заказа определяет клиента, а номер клиента — текущее имя. Храню имя в таблице клиентов."
+      "answer": "Для таблицы с одним возможным ключом в 3НФ неключевые поля зависят от всего ключа и не зависят от него через другие неключевые поля. Например, номер заказа определяет клиента, а номер клиента — текущее имя. Храню имя в таблице клиентов.",
+      "examples": [
+        {
+          "title": "Что зависит от клиента, а что от заказа",
+          "lang": "PostgreSQL",
+          "code": "WITH customers(customer_id, name) AS (\n  VALUES (7, 'Анна Петрова')\n), orders(order_id, customer_id, delivery) AS (\n  VALUES (101, 7, 'Курьер'), (102, 7, 'Самовывоз')\n)\nSELECT order_id, name, delivery FROM orders\nJOIN customers USING (customer_id) ORDER BY order_id;",
+          "result": "Имя клиента № 7 берём из customers. Для заказа № 101 нужен курьер, для № 102 — самовывоз. Способ доставки определяется заказом и остаётся в orders."
+        }
+      ]
     }
   },
   {
@@ -3925,7 +4440,15 @@
     ],
     "interview": {
       "question": "Чем первичный ключ отличается от внешнего?",
-      "answer": "Первичный ключ однозначно определяет строку своей таблицы. Внешний ключ ссылается на ключ другой таблицы и позволяет проверить, что связанная запись существует."
+      "answer": "Первичный ключ однозначно определяет строку своей таблицы. Внешний ключ ссылается на ключ другой таблицы и позволяет проверить, что связанная запись существует.",
+      "examples": [
+        {
+          "title": "Два заказа одного покупателя",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_clients (\n  customer_id int PRIMARY KEY\n);\nCREATE TEMP TABLE demo_orders (\n  order_id int PRIMARY KEY,\n  customer_id int NOT NULL REFERENCES demo_clients(customer_id)\n);\nINSERT INTO demo_clients VALUES (7);\nINSERT INTO demo_orders VALUES (101, 7), (102, 7)\nRETURNING order_id, customer_id;",
+          "result": "Обе строки (101, 7) и (102, 7) допустимы. Номера заказов уникальны, а внешний ключ может несколько раз ссылаться на существующего клиента № 7."
+        }
+      ]
     },
     "question": "Могут ли заказы № 101 и № 102 иметь одинаковый customer_id?",
     "hint": "Подумай, может ли клиент оформить два заказа.",
@@ -3936,7 +4459,8 @@
       "example": "WITH orders(order_id, customer_id) AS (VALUES (101, 7), (102, 7), (103, 8))\nSELECT order_id FROM orders WHERE customer_id = 7 ORDER BY order_id;\n-- Ожидается: 101, 102.",
       "question": "В orders есть order_id и customer_id. Какой заказ принадлежит клиенту № 8?",
       "hint": "Отфильтруй по customer_id = 8.",
-      "answer": "WITH orders(order_id, customer_id) AS (VALUES (101, 7), (102, 7), (103, 8))\nSELECT order_id FROM orders WHERE customer_id = 8;\n-- Ожидается: 103."
+      "answer": "WITH orders(order_id, customer_id) AS (VALUES (101, 7), (102, 7), (103, 8))\nSELECT order_id FROM orders WHERE customer_id = 8;\n-- Ожидается: 103.",
+      "explanation": "Внешний ключ customer_id связывает заказ с клиентом. Фильтр по 8 оставляет заказ № 103."
     },
     "sources": [
       {
@@ -3963,7 +4487,14 @@
       {
         "question": "Можно ли в PostgreSQL выполнить TRUNCATE таблицы, на которую ссылается внешний ключ?",
         "answer": "По умолчанию PostgreSQL откажет, даже если ссылающаяся таблица пуста. Можно перечислить все связанные внешними ключами зависимые таблицы в той же команде или указать CASCADE. CASCADE полностью очищает и зависимые таблицы по цепочке, поэтому заранее проверяю состав затронутых таблиц.",
-        "sql": "BEGIN;\nCREATE TEMP TABLE demo_parent(id int PRIMARY KEY);\nCREATE TEMP TABLE demo_child(pid int REFERENCES demo_parent);\nINSERT INTO demo_parent VALUES (1);\nINSERT INTO demo_child VALUES (1),(NULL);\nTRUNCATE pg_temp.demo_parent, pg_temp.demo_child;\nSELECT COUNT(*) FROM pg_temp.demo_child;\n-- 0, даже строка с NULL удалена. Пример только с временными таблицами.\nROLLBACK;"
+        "examples": [
+          {
+            "title": "Почему очищаются обе таблицы",
+            "lang": "PostgreSQL",
+            "code": "BEGIN;\nCREATE TEMP TABLE demo_parent(id int PRIMARY KEY);\nCREATE TEMP TABLE demo_child(pid int REFERENCES demo_parent);\nINSERT INTO demo_parent VALUES (1);\nINSERT INTO demo_child VALUES (1),(NULL);\nTRUNCATE pg_temp.demo_parent, pg_temp.demo_child;\nSELECT COUNT(*) FROM pg_temp.demo_child;\n-- 0, даже строка с NULL удалена. Пример только с временными таблицами.\nROLLBACK;",
+            "result": "В учебной транзакции указываем обе временные таблицы. В дочерней остаётся 0 строк, включая строку с NULL. ROLLBACK отменяет эксперимент."
+          }
+        ]
       }
     ],
     "mockTitle": "TRUNCATE и внешние ключи"
@@ -4023,7 +4554,15 @@
     ],
     "interview": {
       "question": "Зачем ORDER BY в запросе с LIMIT?",
-      "answer": "LIMIT ограничивает количество строк. ORDER BY задаёт, какие строки идут первыми. Для стабильного результата при равных значениях добавляю сортировку по уникальному полю."
+      "answer": "LIMIT ограничивает количество строк. ORDER BY задаёт, какие строки идут первыми. Для стабильного результата при равных значениях добавляю сортировку по уникальному полю.",
+      "examples": [
+        {
+          "title": "Самый дорогой оплаченный заказ",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Победит заказ № 102 на 1 500 ₽. WHERE убирает неоплаченный заказ № 103 до сортировки. При равных суммах первым идёт меньший order_id, а LIMIT 1 оставляет только первую строку."
+        }
+      ]
     },
     "question": "Заказ № 103 на 2 000 ₽ ещё не оплачен. Может ли он стать первым в этом запросе?",
     "hint": "Проверь, какие строки остаются после WHERE.",
@@ -4034,7 +4573,8 @@
       "example": "WITH orders(order_id, status, amount) AS (VALUES (101, 'paid', 900), (102, 'paid', 1500), (103, 'created', 2000))\nSELECT order_id, amount FROM orders WHERE status = 'paid'\nORDER BY amount DESC, order_id LIMIT 1;\n-- Ожидается: 102 | 1500.",
       "question": "В orders(order_id, status, amount) найди самый дешёвый оплаченный заказ. При равенстве выбери меньший номер.",
       "hint": "Для самой маленькой суммы используй ASC.",
-      "answer": "WITH orders(order_id, status, amount) AS (VALUES (101, 'paid', 900), (102, 'paid', 1500), (103, 'created', 2000))\nSELECT order_id, amount FROM orders WHERE status = 'paid'\nORDER BY amount ASC, order_id LIMIT 1;\n-- Ожидается: 101 | 900."
+      "answer": "WITH orders(order_id, status, amount) AS (VALUES (101, 'paid', 900), (102, 'paid', 1500), (103, 'created', 2000))\nSELECT order_id, amount FROM orders WHERE status = 'paid'\nORDER BY amount ASC, order_id LIMIT 1;\n-- Ожидается: 101 | 900.",
+      "explanation": "Сначала выбираем оплаченные заказы, затем сортируем по возрастанию суммы. При равенстве побеждает меньший номер."
     },
     "sources": [
       {
@@ -4061,7 +4601,14 @@
       {
         "question": "Чем DISTINCT отличается от GROUP BY и когда что использовать?",
         "answer": "DISTINCT оставляет по одной строке на каждую комбинацию выбранных значений. GROUP BY формирует группы по ключам, чтобы для каждой посчитать, например, сумму и проверить её через HAVING. Для списка клиентов достаточно DISTINCT, для выручки по клиентам нужен расчёт по группам.",
-        "sql": "WITH orders(uid,amount) AS (VALUES (7,600),(7,900),(8,700))\nSELECT DISTINCT uid FROM orders ORDER BY uid;\n-- 7 и 8\nWITH orders(uid,amount) AS (VALUES (7,600),(7,900),(8,700))\nSELECT uid,SUM(amount) FROM orders GROUP BY uid HAVING SUM(amount)>1000;\n-- (7,1500)"
+        "examples": [
+          {
+            "title": "Список клиентов и выручка по каждому",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(uid,amount) AS (VALUES (7,600),(7,900),(8,700))\nSELECT DISTINCT uid FROM orders ORDER BY uid;\n-- 7 и 8\nWITH orders(uid,amount) AS (VALUES (7,600),(7,900),(8,700))\nSELECT uid,SUM(amount) FROM orders GROUP BY uid HAVING SUM(amount)>1000;\n-- (7,1500)",
+            "result": "DISTINCT даёт клиентов 7 и 8. После группировки и фильтра по сумме остаётся только клиент 7 с выручкой 1 500 ₽."
+          }
+        ]
       }
     ],
     "mockTitle": "DISTINCT или GROUP BY — как выбрать"
@@ -4125,7 +4672,15 @@
     ],
     "interview": {
       "question": "В чём разница между WHERE и HAVING?",
-      "answer": "WHERE фильтрует отдельные строки, которые попадут в расчёт. HAVING фильтрует группы по рассчитанному итогу, например оставляет города, где SUM(amount) больше 1 000."
+      "answer": "WHERE фильтрует отдельные строки, которые попадут в расчёт. HAVING фильтрует группы по рассчитанному итогу, например оставляет города, где SUM(amount) больше 1 000.",
+      "examples": [
+        {
+          "title": "Сначала отбор оплат, затем проверка выручки",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(city, amount, status) AS (VALUES\n  ('Казань', 600, 'paid'), ('Казань', 900, 'paid'),\n  ('Тверь', 700, 'paid'), ('Тверь', 500, 'created')\n)\nSELECT city, SUM(amount) AS revenue\nFROM orders\nWHERE status = 'paid'       -- отбираем заказы\nGROUP BY city\nHAVING SUM(amount) > 1000;  -- отбираем города",
+          "result": "Останется Казань с выручкой 1 500 ₽. В Твери заказ на 500 ₽ ещё не оплачен. После WHERE сумма равна 700 ₽, поэтому HAVING исключит Тверь."
+        }
+      ]
     },
     "question": "Где отфильтровать город с суммой выручки больше 1 000 ₽?",
     "hint": "Выручка города вычисляется по группе.",
@@ -4136,7 +4691,8 @@
       "example": "WITH orders(city, amount) AS (VALUES ('Казань', 600), ('Казань', 900), ('Тверь', 700))\nSELECT city, SUM(amount) AS revenue FROM orders\nGROUP BY city HAVING SUM(amount) > 1000;\n-- Ожидается: Казань | 1500.",
       "question": "По orders(city, amount) верни только города, в которых не меньше двух заказов, и число заказов.",
       "hint": "Сначала сгруппируй по city. Затем проверь COUNT(*).",
-      "answer": "WITH orders(city, amount) AS (VALUES ('Казань', 600), ('Казань', 900), ('Тверь', 700))\nSELECT city, COUNT(*) AS orders_count FROM orders\nGROUP BY city HAVING COUNT(*) >= 2;\n-- Ожидается: Казань | 2."
+      "answer": "WITH orders(city, amount) AS (VALUES ('Казань', 600), ('Казань', 900), ('Тверь', 700))\nSELECT city, COUNT(*) AS orders_count FROM orders\nGROUP BY city HAVING COUNT(*) >= 2;\n-- Ожидается: Казань | 2.",
+      "explanation": "Сначала формируем группу для каждого города. HAVING сохраняет Казань, где две строки заказов."
     },
     "sources": [
       {
@@ -4168,12 +4724,26 @@
       {
         "question": "Можно ли использовать HAVING без GROUP BY?",
         "answer": "Да. После WHERE все оставшиеся строки образуют одну группу, а HAVING проверяет её общий итог. Агрегатный запрос вернёт одну строку, если условие истинно, иначе ни одной.",
-        "sql": "SELECT SUM(amount) AS total\nFROM (VALUES (600),(900),(700)) AS t(amount)\nWHERE amount >= 700\nHAVING SUM(amount) > 1500;\n-- 1600. При пороге > 1600 результат пуст."
+        "examples": [
+          {
+            "title": "Один итог для всех оставшихся заказов",
+            "lang": "PostgreSQL",
+            "code": "SELECT SUM(amount) AS total\nFROM (VALUES (600),(900),(700)) AS t(amount)\nWHERE amount >= 700\nHAVING SUM(amount) > 1500;\n-- 1600. При пороге > 1600 результат пуст.",
+            "result": "WHERE пропускает 900 и 700. Сумма 1 600 превышает порог 1 500, поэтому HAVING оставляет одну строку."
+          }
+        ]
       },
       {
         "question": "Для уникальных значений на миллионах строк быстрее DISTINCT или GROUP BY?",
         "answer": "При одинаковом наборе ключей без агрегатов оба варианта дают одни и те же уникальные комбинации, и оптимизатор часто выбирает похожие или одинаковые планы. Для уникального списка пишу DISTINCT, а для подсчёта продаж по группам — GROUP BY. Скорость сравню через EXPLAIN (ANALYZE, BUFFERS) на реальных данных.",
-        "sql": "SELECT DISTINCT x FROM (VALUES (7),(7),(8)) t(x);\nSELECT x FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- Оба дают 7 и 8 без гарантии порядка.\nSELECT x, COUNT(*) FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- 7 встречается дважды, 8 один раз."
+        "examples": [
+          {
+            "title": "Два способа получить уникальные значения",
+            "lang": "PostgreSQL",
+            "code": "SELECT DISTINCT x FROM (VALUES (7),(7),(8)) t(x);\nSELECT x FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- Оба дают 7 и 8 без гарантии порядка.\nSELECT x, COUNT(*) FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- 7 встречается дважды, 8 один раз.",
+            "result": "У первых двух запросов одинаковый набор значений 7 и 8. Третий запрос дополнительно показывает размер каждой группы."
+          }
+        ]
       }
     ],
     "mockTitle": "HAVING без GROUP BY и скорость дедупликации"
@@ -4250,7 +4820,15 @@
     ],
     "interview": {
       "question": "Чем COUNT(*) отличается от COUNT(столбец)?",
-      "answer": "COUNT(*) считает все строки после фильтрации. COUNT(столбец) пропускает только NULL в этом столбце. Число 0 учитывается."
+      "answer": "COUNT(*) считает все строки после фильтрации. COUNT(столбец) пропускает только NULL в этом столбце. Число 0 учитывается.",
+      "examples": [
+        {
+          "title": "Все заказы и заказы с известной скидкой",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "COUNT(*) вернёт 3, а COUNT(discount) вернёт 2. Нулевая скидка известна и тоже входит в подсчёт."
+        }
+      ]
     },
     "question": "Можно ли найти неизвестные скидки условием discount = NULL?",
     "hint": "Для NULL есть специальная проверка.",
@@ -4261,7 +4839,8 @@
       "example": "WITH orders(order_id, discount) AS (VALUES (101, 0), (102, 100), (103, NULL::integer))\nSELECT COUNT(*) AS total, COUNT(discount) AS known FROM orders;\n-- Ожидается: 3 | 2.",
       "question": "В orders(order_id, discount) найди номер заказа, у которого скидка неизвестна.",
       "hint": "Используй IS NULL в WHERE.",
-      "answer": "WITH orders(order_id, discount) AS (VALUES (101, 0), (102, 100), (103, NULL::integer))\nSELECT order_id FROM orders WHERE discount IS NULL;\n-- Ожидается: 103."
+      "answer": "WITH orders(order_id, discount) AS (VALUES (101, 0), (102, 100), (103, NULL::integer))\nSELECT order_id FROM orders WHERE discount IS NULL;\n-- Ожидается: 103.",
+      "explanation": "IS NULL выбирает неизвестные скидки. Скидка 0 известна и этому условию не удовлетворяет."
     },
     "sources": [
       {
@@ -4288,10 +4867,25 @@
       {
         "question": "Как DISTINCT и GROUP BY обрабатывают NULL?",
         "answer": "Для одного столбца DISTINCT оставит один NULL, а GROUP BY соберёт строки с NULL в одну группу. В этой группе COUNT(*) посчитает все строки, а COUNT(x) даст 0. При нескольких столбцах сравнивается вся комбинация.",
-        "sql": "WITH t(x) AS (VALUES (NULL),(NULL),(5),(5))\nSELECT DISTINCT x FROM t ORDER BY x NULLS LAST;\n-- 5 и NULL\nWITH t(x) AS (VALUES (NULL),(NULL),(5),(5))\nSELECT x, COUNT(*), COUNT(x) FROM t\nGROUP BY x ORDER BY x NULLS LAST;\n-- (5,2,2), (NULL,2,0)"
+        "examples": [
+          {
+            "title": "Сколько NULL останется",
+            "lang": "PostgreSQL",
+            "code": "WITH t(x) AS (VALUES (NULL),(NULL),(5),(5))\nSELECT DISTINCT x FROM t ORDER BY x NULLS LAST;\n-- 5 и NULL\nWITH t(x) AS (VALUES (NULL),(NULL),(5),(5))\nSELECT x, COUNT(*), COUNT(x) FROM t\nGROUP BY x ORDER BY x NULLS LAST;\n-- (5,2,2), (NULL,2,0)",
+            "result": "У DISTINCT две строки — 5 и NULL. В группе NULL обе строки входят в COUNT(*), а COUNT(x) даёт 0."
+          }
+        ]
       }
     ],
-    "mockTitle": "NULL в DISTINCT и GROUP BY"
+    "mockTitle": "NULL в DISTINCT и GROUP BY",
+    "examples": [
+      {
+        "title": "Ищем неизвестную скидку",
+        "lang": "PostgreSQL",
+        "code": "WITH orders(order_id, discount) AS (\n  VALUES (101, 0), (102, 100), (103, NULL)\n)\nSELECT order_id FROM orders\nWHERE discount IS NULL;",
+        "result": "Вернётся № 103. Условие discount = NULL ни для одной строки не даёт TRUE, а проверка IS NULL распознаёт отсутствующее значение."
+      }
+    ]
   },
   {
     "id": "sql-set-operations",
@@ -4354,7 +4948,15 @@
     ],
     "interview": {
       "question": "Чем UNION отличается от UNION ALL?",
-      "answer": "UNION объединяет результаты и удаляет дублирующиеся строки. UNION ALL сохраняет их. Для сравнения строк учитываются все выбранные столбцы."
+      "answer": "UNION объединяет результаты и удаляет дублирующиеся строки. UNION ALL сохраняет их. Для сравнения строк учитываются все выбранные столбцы.",
+      "examples": [
+        {
+          "title": "Считаем заказы после объединения",
+          "lang": "PostgreSQL",
+          "code": "WITH a(id) AS (VALUES (101), (102)),\n     b(id) AS (VALUES (102), (103)),\n     unique_ids AS (SELECT id FROM a UNION SELECT id FROM b),\n     all_ids AS (SELECT id FROM a UNION ALL SELECT id FROM b)\nSELECT (SELECT COUNT(*) FROM unique_ids) AS distinct_rows,\n       (SELECT COUNT(*) FROM all_ids) AS all_rows;",
+          "result": "UNION оставит 3 строки, а UNION ALL вернёт 4. Номер 102 встречается в обоих источниках."
+        }
+      ]
     },
     "question": "Какой заказ есть в B, но отсутствует в A?",
     "hint": "С какой стороны EXCEPT должен стоять список B?",
@@ -4365,7 +4967,8 @@
       "example": "WITH a(order_id) AS (VALUES (101), (102)), b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM a INTERSECT SELECT order_id FROM b;\n-- Ожидается: 102.",
       "question": "Списки a(order_id) и b(order_id): получи номера, которые есть только в B.",
       "hint": "Выбери порядок B, затем A.",
-      "answer": "WITH a(order_id) AS (VALUES (101), (102)), b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM b EXCEPT SELECT order_id FROM a;\n-- Ожидается: 103."
+      "answer": "WITH a(order_id) AS (VALUES (101), (102)), b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM b EXCEPT SELECT order_id FROM a;\n-- Ожидается: 103.",
+      "explanation": "EXCEPT сохраняет строки слева, которых нет справа. Поэтому B указываем первым."
     },
     "sources": [
       {
@@ -4392,20 +4995,49 @@
       {
         "question": "Чем отличаются UNION, UNION ALL и JOIN?",
         "answer": "UNION ставит результаты друг под другом и удаляет одинаковые строки. UNION ALL сохраняет повторы и обычно быстрее, потому что пропускает дедупликацию. JOIN формирует строки из пар, например добавляет к каждому заказу имя покупателя.",
-        "sql": "SELECT 7 AS id UNION SELECT 7;      -- одна строка\nSELECT 7 AS id UNION ALL SELECT 7;  -- две строки\nSELECT o.id, u.name FROM (VALUES (314,7)) o(id,uid)\nJOIN (VALUES (7,'Анна')) u(uid,name) ON o.uid=u.uid;\n-- 314, Анна"
+        "examples": [
+          {
+            "title": "Сложить списки или добавить имя покупателя",
+            "lang": "PostgreSQL",
+            "code": "SELECT 7 AS id UNION SELECT 7;      -- одна строка\nSELECT 7 AS id UNION ALL SELECT 7;  -- две строки\nSELECT o.id, u.name FROM (VALUES (314,7)) o(id,uid)\nJOIN (VALUES (7,'Анна')) u(uid,name) ON o.uid=u.uid;\n-- 314, Анна",
+            "result": "UNION оставил одну семёрку, UNION ALL — две. При JOIN в одной строке оказались номер заказа 314 и имя Анна."
+          }
+        ]
       },
       {
         "question": "Какие условия обязательны для UNION?",
         "answer": "Число столбцов должно совпадать, а для каждой пары по позиции СУБД должна найти общий тип. Имена могут различаться. Если перепутать два числовых столбца, запрос может выполниться с неверным смыслом.",
-        "sql": "SELECT 1::integer AS id UNION SELECT 2::bigint AS code;\n-- Один столбец id типа bigint со значениями 1 и 2."
+        "examples": [
+          {
+            "title": "Одна позиция, два числовых типа",
+            "lang": "PostgreSQL",
+            "code": "SELECT 1::integer AS id UNION SELECT 2::bigint AS code;\n-- Один столбец id типа bigint со значениями 1 и 2.",
+            "result": "Столбец называется id по первому SELECT. Общий тип bigint вмещает оба значения."
+          }
+        ]
       },
       {
         "question": "Как СУБД выполняет UNION внутри?",
         "answer": "После согласования столбцов СУБД объединяет потоки и устраняет повторы полных строк. PostgreSQL может применить хеширование или сортировку с удалением соседних дублей. Конкретный способ смотрю в EXPLAIN.",
-        "sql": "EXPLAIN (ANALYZE, COSTS OFF)\nSELECT 7 AS id UNION SELECT 7;\n-- Ищи HashAggregate либо Sort и Unique. Остаётся одна строка."
+        "examples": [
+          {
+            "title": "Где в плане убираются повторы",
+            "lang": "PostgreSQL",
+            "code": "EXPLAIN (ANALYZE, COSTS OFF)\nSELECT 7 AS id UNION SELECT 7;\n-- Ищи HashAggregate либо Sort и Unique. Остаётся одна строка.",
+            "result": "Две одинаковые строки превращаются в одну. В плане ищи узел Unique после Sort либо HashAggregate."
+          }
+        ]
       }
     ],
-    "mockTitle": "UNION, UNION ALL и JOIN — условия и выполнение"
+    "mockTitle": "UNION, UNION ALL и JOIN — условия и выполнение",
+    "examples": [
+      {
+        "title": "Заказы только из канала B",
+        "lang": "PostgreSQL",
+        "code": "WITH a(order_id) AS (VALUES (101), (102)),\n     b(order_id) AS (VALUES (102), (103))\nSELECT order_id FROM b\nEXCEPT\nSELECT order_id FROM a;",
+        "result": "Останется № 103. Слева от EXCEPT указываем список B, из которого исключаем совпадения с A."
+      }
+    ]
   },
   {
     "id": "sql-joins",
@@ -4475,7 +5107,15 @@
     ],
     "interview": {
       "question": "Чем LEFT JOIN отличается от INNER JOIN?",
-      "answer": "INNER JOIN оставляет только совпавшие пары. LEFT JOIN сохраняет также строки левой таблицы без пары, заполняя поля справа значениями NULL. Несколько совпадений дают несколько строк."
+      "answer": "INNER JOIN оставляет только совпавшие пары. LEFT JOIN сохраняет также строки левой таблицы без пары, заполняя поля справа значениями NULL. Несколько совпадений дают несколько строк.",
+      "examples": [
+        {
+          "title": "Что станет с клиентом без заказов",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "У Анны две строки, по одной для заказов № 101 и № 102. Олег остаётся в результате с NULL в поле order_id. Замени LEFT JOIN на INNER JOIN, и останутся только две строки Анны."
+        }
+      ]
     },
     "question": "Почему Анна появилась в результате дважды?",
     "hint": "Посчитай заказы с её customer_id.",
@@ -4486,7 +5126,8 @@
       "example": "WITH customers(customer_id, name) AS (VALUES (7, 'Анна'), (8, 'Олег')),\norders(order_id, customer_id) AS (VALUES (101, 7), (102, 7))\nSELECT c.name, o.order_id FROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nORDER BY c.customer_id, o.order_id;\n-- Ожидается: Анна | 101; Анна | 102; Олег | NULL.",
       "question": "Есть customers(customer_id, name) и orders(order_id, customer_id). Верни имена и количество заказов для всех клиентов, включая клиентов без заказов.",
       "hint": "После LEFT JOIN используй COUNT(o.order_id), иначе строка с NULL справа войдёт в подсчёт.",
-      "answer": "WITH customers(customer_id, name) AS (VALUES (7, 'Анна'), (8, 'Олег')),\norders(order_id, customer_id) AS (VALUES (101, 7), (102, 7))\nSELECT c.name, COUNT(o.order_id) FROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY c.customer_id, c.name ORDER BY c.customer_id;\n-- Ожидается: Анна | 2; Олег | 0."
+      "answer": "WITH customers(customer_id, name) AS (VALUES (7, 'Анна'), (8, 'Олег')),\norders(order_id, customer_id) AS (VALUES (101, 7), (102, 7))\nSELECT c.name, COUNT(o.order_id) FROM customers c\nLEFT JOIN orders o ON o.customer_id = c.customer_id\nGROUP BY c.customer_id, c.name ORDER BY c.customer_id;\n-- Ожидается: Анна | 2; Олег | 0.",
+      "explanation": "LEFT JOIN сохраняет Олега. У него нет номера заказа, поэтому COUNT(o.order_id) даёт 0, хотя COUNT(*) дал бы 1."
     },
     "sources": [
       {
@@ -4508,12 +5149,26 @@
       {
         "question": "Что вернёт CROSS JOIN двух таблиц по 1 000 строк? А если одна пустая?",
         "answer": "Каждая строка первой таблицы образует пару с каждой строкой второй. Получится 1 000 × 1 000 = 1 000 000 строк, а при пустой таблице пар нет и результат пуст.",
-        "sql": "SELECT COUNT(*) FROM generate_series(1,1000) a\nCROSS JOIN generate_series(1,1000) b;\n-- 1000000. Замени вторую серию на generate_series(1,0) и получишь 0."
+        "examples": [
+          {
+            "title": "Все пары строк",
+            "lang": "PostgreSQL",
+            "code": "SELECT COUNT(*) FROM generate_series(1,1000) a\nCROSS JOIN generate_series(1,1000) b;\n-- 1000000. Замени вторую серию на generate_series(1,0) и получишь 0.",
+            "result": "На каждую из тысячи строк слева приходится тысяча справа. Пустой набор справа не даёт ни одной пары."
+          }
+        ]
       },
       {
         "question": "Как соединить таблицы по нескольким условиям? Важен ли порядок?",
         "answer": "В ON соединяю обязательные условия через AND. Для совпадения пары каждое должно быть истинным. Перестановка этих сравнений не меняет результат, а порядок их вычисления не гарантирован.",
-        "sql": "WITH orders(shop,id) AS (VALUES (1,7),(2,7)),\npayments(shop,id) AS (VALUES (2,7))\nSELECT o.shop, o.id FROM orders o\nJOIN payments p ON p.shop=o.shop AND p.id=o.id;\n-- Только (2,7). По одному id ошибочно совпали бы оба магазина."
+        "examples": [
+          {
+            "title": "Заказ с таким же номером в двух магазинах",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(shop,id) AS (VALUES (1,7),(2,7)),\npayments(shop,id) AS (VALUES (2,7))\nSELECT o.shop, o.id FROM orders o\nJOIN payments p ON p.shop=o.shop AND p.id=o.id;\n-- Только (2,7). По одному id ошибочно совпали бы оба магазина.",
+            "result": "Пара (2, 7) совпала по обоим полям. У заказа (1, 7) другой магазин, поэтому платёж к нему не относится."
+          }
+        ]
       }
     ],
     "mockTitle": "CROSS JOIN и несколько условий в ON"
@@ -4537,7 +5192,9 @@
       "NOT MATERIALIZED",
       "коррелированный подзапрос",
       "SubPlan",
-      "loops"
+      "loops",
+      "NOT EXISTS",
+      "заказы без оплаты"
     ],
     "context": "Финансам нужны клиенты, которые потратили больше 1 000 ₽. Заказы одного клиента сначала нужно сложить.",
     "summary": [
@@ -4580,7 +5237,15 @@
     ],
     "interview": {
       "question": "Когда полезен CTE?",
-      "answer": "Через WITH я даю имя промежуточному запросу. Это удобно, когда расчёт состоит из нескольких шагов или один результат нужен дважды. Например, из totals беру выручку каждого клиента и по тому же totals считаю среднюю выручку по клиентам."
+      "answer": "Через WITH я даю имя промежуточному запросу. Это удобно, когда расчёт состоит из нескольких шагов или один результат нужен дважды. Например, из totals беру выручку каждого клиента и по тому же totals считаю среднюю выручку по клиентам.",
+      "examples": [
+        {
+          "title": "Выручка клиента выше среднего",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(customer_id, amount) AS (\n  VALUES (7, 600), (7, 900), (8, 700)\n), totals AS (\n  -- По одной строке на клиента\n  SELECT customer_id, SUM(amount) AS total\n  FROM orders GROUP BY customer_id\n)\nSELECT customer_id, total\nFROM totals\nWHERE total > (SELECT AVG(total) FROM totals);",
+          "result": "У клиента № 7 итог 1 500 ₽, у № 8 — 700 ₽. Среднее по клиентам равно 1 100 ₽. Внешний запрос оставит № 7. Имя totals используется и для списка клиентов, и внутри расчёта среднего."
+        }
+      ]
     },
     "question": "Какая строка в CTE totals соответствует клиенту № 7?",
     "hint": "Сложи 600 ₽ и 900 ₽.",
@@ -4591,7 +5256,8 @@
       "example": "WITH orders(customer_id, amount) AS (VALUES (7, 600), (7, 900), (8, 700)),\ntotals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id)\nSELECT customer_id, total FROM totals WHERE total > 1000;\n-- Ожидается: 7 | 1500.",
       "question": "Есть orders(customer_id, amount). Посчитай сумму по клиентам в CTE и верни клиентов с суммой меньше 1 000 ₽.",
       "hint": "Смени условие на внешнем шаге.",
-      "answer": "WITH orders(customer_id, amount) AS (VALUES (7, 600), (7, 900), (8, 700)),\ntotals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id)\nSELECT customer_id, total FROM totals WHERE total < 1000;\n-- Ожидается: 8 | 700."
+      "answer": "WITH orders(customer_id, amount) AS (VALUES (7, 600), (7, 900), (8, 700)),\ntotals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id)\nSELECT customer_id, total FROM totals WHERE total < 1000;\n-- Ожидается: 8 | 700.",
+      "explanation": "CTE даёт по одной сумме на клиента. Фильтр total < 1000 оставляет клиента 8 с суммой 700 ₽."
     },
     "sources": [
       {
@@ -4623,21 +5289,62 @@
       {
         "question": "Как использовать результат агрегирующего подзапроса в FROM?",
         "answer": "Помещаю SELECT с GROUP BY в скобки и даю результату имя t. Снаружи обращаюсь к t.user_id и t.n как к столбцам таблицы, например соединяю их с пользователями по ID.",
-        "sql": "WITH orders(user_id) AS (VALUES (7),(7),(8)),\nusers(id, name) AS (VALUES (7,'Анна'),(8,'Олег'))\nSELECT u.name, t.n\nFROM (SELECT user_id, COUNT(*) AS n\n      FROM orders GROUP BY user_id) AS t\nJOIN users u ON u.id = t.user_id\nORDER BY u.id;\n-- Анна 2, Олег 1"
+        "examples": [
+          {
+            "title": "Вложенная таблица с количеством заказов",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(user_id) AS (VALUES (7),(7),(8)),\nusers(id, name) AS (VALUES (7,'Анна'),(8,'Олег'))\nSELECT u.name, t.n\nFROM (SELECT user_id, COUNT(*) AS n\n      FROM orders GROUP BY user_id) AS t\nJOIN users u ON u.id = t.user_id\nORDER BY u.id;\n-- Анна 2, Олег 1",
+            "result": "Подзапрос t возвращает (7, 2) и (8, 1). Внешний запрос по user_id подставляет имена. Получаем две строки — Анна с двумя заказами и Олег с одним."
+          }
+        ]
       },
       {
         "question": "Чем CTE отличается от подзапроса? Когда что использовать и что быстрее?",
-        "answer": "Подзапрос вкладываю прямо в запрос, когда нужен один короткий расчёт или проверка, например есть ли у клиента заказы через EXISTS. CTE объявляю через WITH, когда удобно назвать этапы сложного расчёта или сослаться на один результат несколько раз, например сравнить выручку каждого клиента со средней по клиентам. Заранее сказать, что быстрее, нельзя — планы могут совпасть, поэтому сравниваю их через EXPLAIN ANALYZE.",
-        "sql": "-- Один вопрос к каждой строке. Есть ли у клиента заказы?\nWITH users(id) AS (VALUES (7),(8),(9)),\norders(customer_id) AS (VALUES (7),(7),(8))\nSELECT u.id FROM users u\nWHERE EXISTS (\n  SELECT 1 FROM orders o WHERE o.customer_id = u.id\n)\nORDER BY u.id;\n-- 7 и 8. Клиент 7 выводится один раз.\n\n-- Два обращения к totals. Кто потратил больше среднего?\nWITH orders(customer_id, amount) AS (VALUES (7,600),(7,900),(8,700)),\ntotals AS (\n  SELECT customer_id, SUM(amount) AS revenue\n  FROM orders GROUP BY customer_id\n)\nSELECT customer_id, revenue FROM totals\nWHERE revenue > (SELECT AVG(revenue) FROM totals);\n-- Итоги 1500 и 700, среднее 1100. Ответ (7, 1500).\n-- Здесь CTE и подзапрос работают вместе.\n\n-- Отдельный пример для проверки плана\nEXPLAIN (ANALYZE, COSTS OFF)\nWITH t AS (SELECT i FROM generate_series(1, 5) AS g(i))\nSELECT * FROM t WHERE i > 3;\n-- Сравни с AS MATERIALIZED вместо AS.\n-- Ищи CTE Scan и число выполнений loops. Пройдут 4 и 5.",
-        "note": "В PostgreSQL с версии 12 нерекурсивный CTE с SELECT без побочных эффектов при одной ссылке обычно встраивается в основной запрос, при нескольких обычно материализуется. Материализация может сэкономить повторный расчёт, но помешать ранней фильтрации. В плане смотри CTE Scan, число выполнений loops и фактическое время."
+        "answer": "Подзапрос удобен для одной короткой проверки. Например, через NOT EXISTS ищу заказы без платежей. CTE через WITH помогает дать имя сложному расчёту и использовать его несколько раз, например сравнить суммы заказов после скидок со средней. Быстрее может оказаться любой вариант, а иногда планы совпадают. Проверяю через EXPLAIN ANALYZE.",
+        "note": "В PostgreSQL с версии 12 нерекурсивный CTE с SELECT без побочных эффектов при одной ссылке обычно встраивается в основной запрос, при нескольких обычно материализуется. Материализация может сэкономить повторный расчёт, но помешать ранней фильтрации. В плане смотри CTE Scan, число выполнений loops и фактическое время.",
+        "examples": [
+          {
+            "title": "Подзапрос · заказы без оплаты",
+            "lang": "PostgreSQL",
+            "code": "SELECT o.order_id\nFROM (VALUES (101), (102), (103)) AS o(order_id)\nWHERE NOT EXISTS (\n  -- Есть ли платёж именно для этого заказа?\n  SELECT 1\n  FROM (VALUES (101), (103)) AS p(order_id)\n  WHERE p.order_id = o.order_id\n);",
+            "result": "Остаётся заказ 102. Для него подзапрос не нашёл ни одного платежа. NOT EXISTS уже даёт условие для WHERE, а номера заказов сравниваются внутри подзапроса."
+          },
+          {
+            "title": "CTE · выручка после скидок выше средней",
+            "lang": "PostgreSQL",
+            "code": "WITH amount AS (\n  -- Складываем стоимость позиций за вычетом скидки.\n  SELECT order_id, SUM(qty * price - discount) AS total\n  FROM (VALUES\n    (101, 2, 500, 100),\n    (101, 1, 300,   0),\n    (102, 1, 600,   0)\n  ) AS lines(order_id, qty, price, discount)\n  GROUP BY order_id\n)\n-- Используем amount и для отбора, и для среднего.\nSELECT order_id, total\nFROM amount\nWHERE total > (SELECT AVG(total) FROM amount);",
+            "result": "У заказа 101 две позиции на 900 и 300 ₽ после скидки. У заказа 102 одна на 600 ₽. Среднее по двум заказам — 900 ₽. Запрос возвращает только (101, 1200)."
+          },
+          {
+            "title": "План · встроенный CTE и MATERIALIZED",
+            "lang": "PostgreSQL",
+            "code": "EXPLAIN (ANALYZE, COSTS OFF)\nWITH t AS (SELECT i FROM generate_series(1, 5) AS g(i))\nSELECT * FROM t WHERE i > 3;\n\nEXPLAIN (ANALYZE, COSTS OFF)\nWITH t AS MATERIALIZED (\n  SELECT i FROM generate_series(1, 5) AS g(i)\n)\nSELECT * FROM t WHERE i > 3;",
+            "result": "В обоих случаях фильтр оставляет 4 и 5. EXPLAIN показывает план. Во втором плане ищи CTE Scan — чтение отдельно вычисленного результата."
+          }
+        ]
       },
       {
         "question": "Что такое коррелированный подзапрос и почему он бывает медленным?",
         "answer": "Он ссылается на столбец текущей строки внешнего запроса. Если внутренний поиск повторяется для множества строк без индекса, это дорого. Оптимизатор иногда преобразует запрос в соединение, поэтому проверяю loops в EXPLAIN ANALYZE и сравниваю с предварительной агрегацией.",
-        "sql": "WITH users(id) AS (VALUES (7),(8)),\norders(user_id) AS (VALUES (7),(7))\nSELECT u.id, (SELECT COUNT(*) FROM orders o\n              WHERE o.user_id = u.id) AS n\nFROM users u ORDER BY u.id;\n-- (7,2), (8,0). Ссылка u.id связывает запросы."
+        "examples": [
+          {
+            "title": "Как внешний запрос передаёт номер клиента",
+            "lang": "PostgreSQL",
+            "code": "WITH users(id) AS (VALUES (7),(8)),\norders(user_id) AS (VALUES (7),(7))\nSELECT u.id, (SELECT COUNT(*) FROM orders o\n              WHERE o.user_id = u.id) AS n\nFROM users u ORDER BY u.id;\n-- (7,2), (8,0). Ссылка u.id связывает запросы.",
+            "result": "Для u.id = 7 подзапрос найдёт две строки, для 8 — ни одной. Условие o.user_id = u.id связывает внутренний запрос с внешним."
+          }
+        ]
       }
     ],
-    "mockTitle": "Подзапрос в FROM, корреляция и материализация CTE"
+    "mockTitle": "Подзапрос в FROM, корреляция и материализация CTE",
+    "examples": [
+      {
+        "title": "Сумма двух заказов клиента № 7",
+        "lang": "PostgreSQL",
+        "practiceExample": true,
+        "result": "Группировка складывает 600 и 900 ₽ в одну строку (7, 1500). Сумма проходит проверку total > 1000."
+      }
+    ]
   },
   {
     "id": "sql-window-basics",
@@ -4707,7 +5414,15 @@
     ],
     "interview": {
       "question": "Чем оконная функция отличается от GROUP BY?",
-      "answer": "GROUP BY сворачивает данные до одной строки на группу. Оконная функция сохраняет отдельные строки и добавляет результат расчёта по окну, например номер заказа внутри клиента."
+      "answer": "GROUP BY сворачивает данные до одной строки на группу. Оконная функция сохраняет отдельные строки и добавляет результат расчёта по окну, например номер заказа внутри клиента.",
+      "examples": [
+        {
+          "title": "Сохранить все заказы или свернуть по клиентам",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(order_id, customer_id) AS (\n  VALUES (101, 7), (102, 7), (103, 8)\n)\nSELECT order_id, customer_id,\n       COUNT(*) OVER (PARTITION BY customer_id) AS orders_count\nFROM orders ORDER BY order_id;\n\n-- Тот же подсчёт с одной строкой на клиента\nWITH orders(order_id, customer_id) AS (\n  VALUES (101, 7), (102, 7), (103, 8)\n)\nSELECT customer_id, COUNT(*) AS orders_count\nFROM orders GROUP BY customer_id ORDER BY customer_id;",
+          "result": "Окно сохранит три заказа и добавит счётчики 2, 2, 1. GROUP BY вернёт две строки (7, 2) и (8, 1)."
+        }
+      ]
     },
     "question": "С какого номера начнутся заказы клиента № 8?",
     "hint": "PARTITION BY разделяет клиентов.",
@@ -4718,7 +5433,8 @@
       "example": "WITH orders(order_id, customer_id, order_date) AS (VALUES\n    (101, 7, DATE '2026-12-01'), (102, 7, DATE '2026-12-02'), (103, 8, DATE '2026-12-02')),\nnumbered AS (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date, order_id) AS rn\n    FROM orders\n)\nSELECT order_id, rn FROM numbered ORDER BY order_id;\n-- Ожидается: 101 | 1; 102 | 2; 103 | 1.",
       "question": "В orders с полями order_id, customer_id, order_date оставь только первые заказы клиентов. При равных датах выбери меньший order_id.",
       "hint": "Внешний SELECT может отфильтровать уже рассчитанный rn.",
-      "answer": "WITH orders(order_id, customer_id, order_date) AS (VALUES\n    (101, 7, DATE '2026-12-01'), (102, 7, DATE '2026-12-02'), (103, 8, DATE '2026-12-02')),\nnumbered AS (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date, order_id) AS rn\n    FROM orders\n)\nSELECT order_id FROM numbered WHERE rn = 1 ORDER BY order_id;\n-- Ожидается: 101, 103."
+      "answer": "WITH orders(order_id, customer_id, order_date) AS (VALUES\n    (101, 7, DATE '2026-12-01'), (102, 7, DATE '2026-12-02'), (103, 8, DATE '2026-12-02')),\nnumbered AS (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date, order_id) AS rn\n    FROM orders\n)\nSELECT order_id FROM numbered WHERE rn = 1 ORDER BY order_id;\n-- Ожидается: 101, 103.",
+      "explanation": "ROW_NUMBER начинает нумерацию заново для каждого клиента. Фильтр rn = 1 оставляет по одному заказу."
     },
     "sources": [
       {
@@ -4745,15 +5461,37 @@
       {
         "question": "Что будет, если не указать ORDER BY в ROW_NUMBER()?",
         "answer": "В PostgreSQL ROW_NUMBER() OVER () допустим, но соответствие номеров строкам не гарантировано. Для стабильной нумерации добавляю к сумме уникальный order_id. ORDER BY внешнего запроса меняет порядок вывода уже пронумерованных строк.",
-        "sql": "WITH orders(order_id, amount) AS (VALUES (8,55),(7,55),(9,44))\nSELECT order_id, ROW_NUMBER() OVER (\n  ORDER BY amount DESC, order_id\n) AS rn FROM orders ORDER BY rn;\n-- № 7 → 1, № 8 → 2, № 9 → 3"
+        "examples": [
+          {
+            "title": "Однозначный порядок при одинаковой сумме",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(order_id, amount) AS (VALUES (8,55),(7,55),(9,44))\nSELECT order_id, ROW_NUMBER() OVER (\n  ORDER BY amount DESC, order_id\n) AS rn FROM orders ORDER BY rn;\n-- № 7 → 1, № 8 → 2, № 9 → 3",
+            "result": "У двух заказов сумма 55. Дополнительный ключ order_id закрепляет первый номер за заказом 7, второй — за заказом 8."
+          }
+        ]
       },
       {
         "question": "Чем различаются ROW_NUMBER, RANK и DENSE_RANK на суммах 55, 55, 44?",
         "answer": "ROW_NUMBER даёт отдельный номер каждой строке (1, 2, 3). RANK делит место между равными и оставляет пропуск (1, 1, 3), а DENSE_RANK нумерует разные суммы подряд (1, 1, 2). Для трёх заказов беру ROW_NUMBER, для трёх разных уровней суммы — DENSE_RANK.",
-        "sql": "WITH t(id, amount) AS (VALUES (1,55),(2,55),(3,44))\nSELECT id, amount,\n ROW_NUMBER() OVER (ORDER BY amount DESC,id) AS rn,\n RANK() OVER w AS r, DENSE_RANK() OVER w AS dr\nFROM t WINDOW w AS (ORDER BY amount DESC) ORDER BY rn;\n-- Последняя строка (3,44,3,3,2). В w нет id, чтобы сохранить ничьи."
+        "examples": [
+          {
+            "title": "Три варианта нумерации на одних данных",
+            "lang": "PostgreSQL",
+            "code": "WITH t(id, amount) AS (VALUES (1,55),(2,55),(3,44))\nSELECT id, amount,\n ROW_NUMBER() OVER (ORDER BY amount DESC,id) AS rn,\n RANK() OVER w AS r, DENSE_RANK() OVER w AS dr\nFROM t WINDOW w AS (ORDER BY amount DESC) ORDER BY rn;\n-- Последняя строка (3,44,3,3,2). В w нет id, чтобы сохранить ничьи.",
+            "result": "Для 55, 55 и 44 столбец rn даёт 1, 2, 3. Обычный ранг даёт 1, 1, 3, плотный ранг — 1, 1, 2."
+          }
+        ]
       }
     ],
-    "mockTitle": "ROW_NUMBER без сортировки и сравнение рангов"
+    "mockTitle": "ROW_NUMBER без сортировки и сравнение рангов",
+    "examples": [
+      {
+        "title": "Нумерация начинается заново для каждого клиента",
+        "lang": "PostgreSQL",
+        "practiceExample": true,
+        "result": "Заказы № 101 и № 102 получают номера 1 и 2. Заказ № 103 относится к клиенту № 8 и получает 1 благодаря PARTITION BY customer_id."
+      }
+    ]
   },
   {
     "id": "sql-window-frames",
@@ -4813,7 +5551,15 @@
     ],
     "interview": {
       "question": "Что такое оконный кадр?",
-      "answer": "Кадр задаёт набор строк, попадающих в оконный агрегат для текущей строки. Например, ROWS от начала окна до текущей строки даёт нарастающий итог по дням."
+      "answer": "Кадр задаёт набор строк, попадающих в оконный агрегат для текущей строки. Например, ROWS от начала окна до текущей строки даёт нарастающий итог по дням.",
+      "examples": [
+        {
+          "title": "Как растёт сумма с каждым днём",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "На 2 декабря кадр охватывает первые две строки. Получаем 100 + 40 = 140 ₽. Продажи 3 декабря добавятся только в следующем кадре, когда итог достигнет 200 ₽."
+        }
+      ]
     },
     "question": "Какие продажи входят в нарастающий итог за 2 декабря?",
     "hint": "Кадр идёт от начала до текущего дня.",
@@ -4824,7 +5570,8 @@
       "example": "WITH daily(day, revenue) AS (VALUES\n    (DATE '2026-12-01', 100), (DATE '2026-12-02', 40), (DATE '2026-12-03', 60))\nSELECT day, SUM(revenue) OVER (\n    ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total FROM daily ORDER BY day;\n-- Ожидается: 100, 140, 200.",
       "question": "В daily(day, revenue) вычисли среднюю выручку текущего и предыдущего дня. Для первого дня используй имеющуюся строку.",
       "hint": "Возьми AVG и начни кадр на 1 PRECEDING.",
-      "answer": "WITH daily(day, revenue) AS (VALUES\n    (DATE '2026-12-01', 100), (DATE '2026-12-02', 40), (DATE '2026-12-03', 60))\nSELECT day, ROUND(AVG(revenue) OVER (\n    ORDER BY day ROWS BETWEEN 1 PRECEDING AND CURRENT ROW\n), 2) AS moving_avg FROM daily ORDER BY day;\n-- Ожидается: 100.00, 70.00, 50.00."
+      "answer": "WITH daily(day, revenue) AS (VALUES\n    (DATE '2026-12-01', 100), (DATE '2026-12-02', 40), (DATE '2026-12-03', 60))\nSELECT day, ROUND(AVG(revenue) OVER (\n    ORDER BY day ROWS BETWEEN 1 PRECEDING AND CURRENT ROW\n), 2) AS moving_avg FROM daily ORDER BY day;\n-- Ожидается: 100.00, 70.00, 50.00.",
+      "explanation": "На второй день среднее равно (100 + 40) / 2 = 70. На третий день окно сдвигается и даёт (40 + 60) / 2 = 50."
     },
     "sources": [
       {
@@ -4851,7 +5598,14 @@
       {
         "question": "Почему LAST_VALUE часто возвращает текущее значение?",
         "answer": "FIRST_VALUE и LAST_VALUE берут первое и последнее значения внутри кадра. С ORDER BY стандартный кадр PostgreSQL заканчивается последней строкой, равной текущей по ключу сортировки. Чтобы увидеть последнее значение всей группы, явно продлеваю кадр до UNBOUNDED FOLLOWING.",
-        "sql": "WITH t(id, amount) AS (VALUES (1,100),(2,40),(3,60))\nSELECT id, FIRST_VALUE(amount) OVER w AS first_amount,\n LAST_VALUE(amount) OVER (ORDER BY id) AS default_last,\n LAST_VALUE(amount) OVER w AS final_amount\nFROM t WINDOW w AS (ORDER BY id ROWS BETWEEN\n UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)\nORDER BY id;\n-- Вторая строка (2,100,40,60)."
+        "examples": [
+          {
+            "title": "Где заканчивается оконный кадр",
+            "lang": "PostgreSQL",
+            "code": "WITH t(id, amount) AS (VALUES (1,100),(2,40),(3,60))\nSELECT id, FIRST_VALUE(amount) OVER w AS first_amount,\n LAST_VALUE(amount) OVER (ORDER BY id) AS default_last,\n LAST_VALUE(amount) OVER w AS final_amount\nFROM t WINDOW w AS (ORDER BY id ROWS BETWEEN\n UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)\nORDER BY id;\n-- Вторая строка (2,100,40,60).",
+            "result": "Во второй строке начало кадра даёт 100. Последнее значение по умолчанию равно 40, а при расширении до конца раздела — 60."
+          }
+        ]
       }
     ],
     "mockTitle": "FIRST_VALUE и LAST_VALUE — границы кадра"
@@ -4908,7 +5662,15 @@
     ],
     "interview": {
       "question": "Чем EXPLAIN ANALYZE отличается от EXPLAIN?",
-      "answer": "EXPLAIN показывает план и оценки. EXPLAIN ANALYZE запускает запрос и дополнительно показывает фактические строки и время, поэтому команды изменения данных при такой проверке действительно выполняются."
+      "answer": "EXPLAIN показывает план и оценки. EXPLAIN ANALYZE запускает запрос и дополнительно показывает фактические строки и время, поэтому команды изменения данных при такой проверке действительно выполняются.",
+      "examples": [
+        {
+          "title": "Проверяем оценку на таблице из двух строк",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_plan_orders(order_id int PRIMARY KEY);\nINSERT INTO demo_plan_orders VALUES (101), (102);\nANALYZE demo_plan_orders;\n\n-- План без запуска запроса\nEXPLAIN SELECT * FROM demo_plan_orders WHERE order_id = 101;\n\n-- План с фактическим выполнением\nEXPLAIN ANALYZE\nSELECT * FROM demo_plan_orders WHERE order_id = 101;",
+          "result": "Второй план покажет фактическое число найденных строк — одну. Если выбран Seq Scan, проверка двух строк целиком обошлась планировщику дешевле прохода через индекс. Конкретный план зависит от настроек и статистики."
+        }
+      ]
     },
     "question": "Индекс есть, но на таблице из двух строк выбран Seq Scan. Это ошибка?",
     "hint": "Подумай, сколько страниц стоит прочитать целиком.",
@@ -4919,7 +5681,8 @@
       "example": "CREATE TEMP TABLE sqlka_plan_orders(order_id integer PRIMARY KEY);\nINSERT INTO sqlka_plan_orders VALUES (101), (102);\nEXPLAIN SELECT * FROM sqlka_plan_orders WHERE order_id = 101;\n-- Ожидается: План выборки.",
       "question": "Напиши EXPLAIN с фактическим выполнением и статистикой буферов для поиска заказа 101 в sqlka_plan_orders(order_id).",
       "hint": "Добавь параметры ANALYZE и BUFFERS.",
-      "answer": "CREATE TEMP TABLE sqlka_plan_orders(order_id integer PRIMARY KEY);\nINSERT INTO sqlka_plan_orders VALUES (101), (102);\nEXPLAIN (ANALYZE, BUFFERS) SELECT * FROM sqlka_plan_orders WHERE order_id = 101;\n-- Ожидается: План с фактическими строками; конкретные операции и время зависят от среды."
+      "answer": "CREATE TEMP TABLE sqlka_plan_orders(order_id integer PRIMARY KEY);\nINSERT INTO sqlka_plan_orders VALUES (101), (102);\nEXPLAIN (ANALYZE, BUFFERS) SELECT * FROM sqlka_plan_orders WHERE order_id = 101;\n-- Ожидается: План с фактическими строками; конкретные операции и время зависят от среды.",
+      "explanation": "ANALYZE запускает запрос, BUFFERS показывает обращения к страницам. Для маленькой таблицы возможен Seq Scan."
     },
     "sources": [
       {
@@ -4996,7 +5759,15 @@
     ],
     "interview": {
       "question": "Как сгруппировать заказы по месяцам в PostgreSQL?",
-      "answer": "Приведу дату заказа к началу месяца через date_trunc и сгруппирую по этому ключу. Для отметок с часовым поясом сначала определю, в каком часовом поясе строится отчёт."
+      "answer": "Приведу дату заказа к началу месяца через date_trunc и сгруппирую по этому ключу. Для отметок с часовым поясом сначала определю, в каком часовом поясе строится отчёт.",
+      "examples": [
+        {
+          "title": "Два заказа в декабре и один в январе",
+          "lang": "PostgreSQL",
+          "code": "WITH orders(ordered_at) AS (VALUES\n  (TIMESTAMP '2026-12-12 14:30'),\n  (TIMESTAMP '2026-12-30 11:00'),\n  (TIMESTAMP '2027-01-01 09:00')\n)\nSELECT date_trunc('month', ordered_at)::date AS month_start,\n       COUNT(*) AS n\nFROM orders\nGROUP BY month_start ORDER BY month_start;",
+          "result": "Началу декабря 2026 соответствует 2 заказа, началу января 2027 — 1. Дата начала месяца сохраняет и месяц, и год."
+        }
+      ]
     },
     "question": "У кода пробелы и по краям, и посередине. Какие уберёт TRIM(code)?",
     "hint": "TRIM в таком виде работает с краями строки.",
@@ -5007,7 +5778,8 @@
       "example": "WITH orders(ordered_at, code) AS (VALUES (TIMESTAMP '2026-12-12 14:30:00', ' msk-01 '))\nSELECT date_trunc('month', ordered_at)::date AS month_start,\n       UPPER(TRIM(code)) AS clean_code FROM orders;\n-- Ожидается: 2026-12-01 | MSK-01.",
       "question": "Из orders(ordered_at, code) получи дату начала дня и код без крайних пробелов в верхнем регистре.",
       "hint": "Используй day вместо month и приведи результат к date.",
-      "answer": "WITH orders(ordered_at, code) AS (VALUES (TIMESTAMP '2026-12-12 14:30:00', ' msk-01 '))\nSELECT date_trunc('day', ordered_at)::date AS day_start,\n       UPPER(TRIM(code)) AS clean_code FROM orders;\n-- Ожидается: 2026-12-12 | MSK-01."
+      "answer": "WITH orders(ordered_at, code) AS (VALUES (TIMESTAMP '2026-12-12 14:30:00', ' msk-01 '))\nSELECT date_trunc('day', ordered_at)::date AS day_start,\n       UPPER(TRIM(code)) AS clean_code FROM orders;\n-- Ожидается: 2026-12-12 | MSK-01.",
+      "explanation": "TRIM убирает пробелы с краёв, UPPER приводит буквы к верхнему регистру. Дата получается без времени."
     },
     "sources": [
       {
@@ -5019,6 +5791,14 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/functions-datetime.html"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Пробел в середине кода склада",
+        "lang": "PostgreSQL",
+        "code": "SELECT TRIM('  msk 01  ') AS clean_code;",
+        "result": "Получится «msk 01». Пробел между msk и 01 сохранится."
       }
     ]
   },
@@ -5074,7 +5854,15 @@
     ],
     "interview": {
       "question": "Чем -> отличается от ->>?",
-      "answer": "Оператор -> извлекает часть JSON в формате JSON или JSONB. ->> возвращает извлечённое значение как текст, который можно привести к числу, если данные подходят."
+      "answer": "Оператор -> извлекает часть JSON в формате JSON или JSONB. ->> возвращает извлечённое значение как текст, который можно привести к числу, если данные подходят.",
+      "examples": [
+        {
+          "title": "Проверяем тип данных после извлечения",
+          "lang": "PostgreSQL",
+          "code": "WITH events(payload) AS (\n  VALUES ('{\"city\":\"Казань\",\"amount\":900}'::jsonb)\n)\nSELECT pg_typeof(payload -> 'amount') AS json_type,\n       pg_typeof(payload ->> 'amount') AS text_type,\n       (payload ->> 'amount')::integer + 100 AS new_amount\nFROM events;",
+          "result": "Первый тип — jsonb, второй — text. После приведения к integer к сумме можно прибавить 100 и получить 1 000."
+        }
+      ]
     },
     "question": "Какой тип получишь от payload ->> 'amount'?",
     "hint": "Две стрелки в операторе означают текстовый результат.",
@@ -5085,7 +5873,8 @@
       "example": "WITH events(payload) AS (VALUES\n    ('{\"city\":\"Казань\",\"amount\":900}'::jsonb),\n    ('{\"city\":\"Тверь\",\"amount\":300}'::jsonb))\nSELECT payload ->> 'city' AS city,\n       (payload ->> 'amount')::integer AS amount\nFROM events ORDER BY amount DESC;\n-- Ожидается: Казань | 900; Тверь | 300.",
       "question": "В events(payload jsonb) сложи суммы из ключа amount. Данные содержат числа.",
       "hint": "Извлеки текст, приведи к integer и передай в SUM.",
-      "answer": "WITH events(payload) AS (VALUES\n    ('{\"city\":\"Казань\",\"amount\":900}'::jsonb),\n    ('{\"city\":\"Тверь\",\"amount\":300}'::jsonb))\nSELECT SUM((payload ->> 'amount')::integer) AS total FROM events;\n-- Ожидается: 1200."
+      "answer": "WITH events(payload) AS (VALUES\n    ('{\"city\":\"Казань\",\"amount\":900}'::jsonb),\n    ('{\"city\":\"Тверь\",\"amount\":300}'::jsonb))\nSELECT SUM((payload ->> 'amount')::integer) AS total FROM events;\n-- Ожидается: 1200.",
+      "explanation": "Оператор ->> возвращает текст. Для сложения приводим значение к числу до вызова SUM."
     },
     "sources": [
       {
@@ -5152,7 +5941,15 @@
     ],
     "interview": {
       "question": "Из каких частей состоит рекурсивный CTE?",
-      "answer": "Начальная часть задаёт строки, с которых начинается обход. Рекурсивная часть использует результат предыдущего шага и ищет следующие строки. Я отдельно проверяю условие остановки и возможность циклов."
+      "answer": "Начальная часть задаёт строки, с которых начинается обход. Рекурсивная часть использует результат предыдущего шага и ищет следующие строки. Я отдельно проверяю условие остановки и возможность циклов.",
+      "examples": [
+        {
+          "title": "Поднимаемся от чая до корня каталога",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Начальный SELECT берёт «Чай» на глубине 0. После UNION ALL каждый шаг находит родителя. Получаем «Напитки» на глубине 1 и «Каталог» на глубине 2. У корня parent_id равен NULL, поэтому следующий JOIN не добавляет строк."
+        }
+      ]
     },
     "question": "Почему цепочка заканчивается на «Каталоге»?",
     "hint": "Существует ли у корня строка-родитель?",
@@ -5163,7 +5960,8 @@
       "example": "WITH RECURSIVE categories(id, parent_id, name) AS (\n    VALUES (1, NULL::integer, 'Каталог'), (2, 1, 'Напитки'), (3, 2, 'Чай')\n), chain AS (\n    SELECT id, parent_id, name, 0 AS depth FROM categories WHERE id = 3\n    UNION ALL\n    SELECT p.id, p.parent_id, p.name, c.depth + 1\n    FROM chain c JOIN categories p ON p.id = c.parent_id\n)\nSELECT name, depth FROM chain ORDER BY depth;\n-- Ожидается: Чай | 0; Напитки | 1; Каталог | 2.",
       "question": "В рекурсивном CTE chain(name, depth и другие поля) верни только название корневой категории. У корня parent_id равен NULL.",
       "hint": "Отфильтруй строку chain по parent_id IS NULL.",
-      "answer": "WITH RECURSIVE categories(id, parent_id, name) AS (\n    VALUES (1, NULL::integer, 'Каталог'), (2, 1, 'Напитки'), (3, 2, 'Чай')\n), chain AS (\n    SELECT id, parent_id, name, 0 AS depth FROM categories WHERE id = 3\n    UNION ALL\n    SELECT p.id, p.parent_id, p.name, c.depth + 1\n    FROM chain c JOIN categories p ON p.id = c.parent_id\n)\nSELECT name FROM chain WHERE parent_id IS NULL;\n-- Ожидается: Каталог."
+      "answer": "WITH RECURSIVE categories(id, parent_id, name) AS (\n    VALUES (1, NULL::integer, 'Каталог'), (2, 1, 'Напитки'), (3, 2, 'Чай')\n), chain AS (\n    SELECT id, parent_id, name, 0 AS depth FROM categories WHERE id = 3\n    UNION ALL\n    SELECT p.id, p.parent_id, p.name, c.depth + 1\n    FROM chain c JOIN categories p ON p.id = c.parent_id\n)\nSELECT name FROM chain WHERE parent_id IS NULL;\n-- Ожидается: Каталог.",
+      "explanation": "Корень не имеет родителя, поэтому WHERE parent_id IS NULL оставляет только «Каталог»."
     },
     "sources": [
       {
@@ -5230,7 +6028,15 @@
     ],
     "interview": {
       "question": "Когда нужен SELECT FOR UPDATE?",
-      "answer": "Он полезен, если в одной транзакции сначала читаю строку, принимаю решение, а потом меняю её и хочу защитить этот интервал от конфликтующих изменений. Блокировка держится до завершения транзакции."
+      "answer": "Он полезен, если в одной транзакции сначала читаю строку, принимаю решение, а потом меняю её и хочу защитить этот интервал от конфликтующих изменений. Блокировка держится до завершения транзакции.",
+      "examples": [
+        {
+          "title": "Заблокировать строку до решения об отгрузке",
+          "lang": "PostgreSQL",
+          "code": "BEGIN;\nCREATE TEMP TABLE demo_stock(product_id int PRIMARY KEY, stock int);\nINSERT INTO demo_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nSELECT stock FROM demo_stock\nWHERE product_id = 42 FOR UPDATE;  -- получили 5\n\nUPDATE demo_stock SET stock = stock - 2\nWHERE product_id = 42 AND stock >= 2\nRETURNING stock;                  -- получили 3\nROLLBACK;                         -- заказ отменён\n\nSELECT stock FROM demo_stock WHERE product_id = 42;",
+          "result": "После ROLLBACK остаток снова 5. На общей таблице конкурентное изменение той же строки ожидало бы завершения транзакции. Временная таблица в примере доступна только текущему сеансу."
+        }
+      ]
     },
     "question": "Какой остаток увидит следующий запрос после ROLLBACK?",
     "hint": "Вспомни значение перед BEGIN.",
@@ -5241,7 +6047,8 @@
       "example": "BEGIN;\nCREATE TEMP TABLE sqlka_stock(product_id integer PRIMARY KEY, stock integer);\nINSERT INTO sqlka_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nUPDATE sqlka_stock SET stock = stock - 2 WHERE product_id = 42;\nROLLBACK;\nSELECT stock FROM sqlka_stock WHERE product_id = 42;\n-- Ожидается: 5.",
       "question": "В sqlka_stock(product_id, stock) спиши 2 единицы товара № 42 в транзакции, зафиксируй и проверь остаток.",
       "hint": "Замени ROLLBACK на COMMIT.",
-      "answer": "BEGIN;\nCREATE TEMP TABLE sqlka_stock(product_id integer PRIMARY KEY, stock integer);\nINSERT INTO sqlka_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nUPDATE sqlka_stock SET stock = stock - 2 WHERE product_id = 42;\nCOMMIT;\nSELECT stock FROM sqlka_stock WHERE product_id = 42;\n-- Ожидается: 3."
+      "answer": "BEGIN;\nCREATE TEMP TABLE sqlka_stock(product_id integer PRIMARY KEY, stock integer);\nINSERT INTO sqlka_stock VALUES (42, 5);\nCOMMIT;\n\nBEGIN;\nUPDATE sqlka_stock SET stock = stock - 2 WHERE product_id = 42;\nCOMMIT;\nSELECT stock FROM sqlka_stock WHERE product_id = 42;\n-- Ожидается: 3.",
+      "explanation": "Из остатка 5 списываем 2. После COMMIT новый запрос показывает 3."
     },
     "sources": [
       {
@@ -5309,7 +6116,15 @@
     ],
     "interview": {
       "question": "Чем триггер отличается от функции?",
-      "answer": "Функцию обычно вызывают явно. Триггер привязывает вызов специальной функции к событию, например к вставке строки. В BEFORE INSERT я могу поправить NEW и вернуть изменённую строку."
+      "answer": "Функцию обычно вызывают явно. Триггер привязывает вызов специальной функции к событию, например к вставке строки. В BEFORE INSERT я могу поправить NEW и вернуть изменённую строку.",
+      "examples": [
+        {
+          "title": "Что вставится после срабатывания триггера",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "INSERT запускает триггер, который вызывает функцию очистки кода. RETURN NEW передаёт изменённую строку для вставки, и RETURNING code показывает сохранённое значение «MSK-01»."
+        }
+      ]
     },
     "question": "Для чего в этом примере RETURN NEW?",
     "hint": "Подумай, какую строку нужно передать на вставку.",
@@ -5320,7 +6135,8 @@
       "example": "CREATE TEMP TABLE sqlka_trigger_orders(code text);\nCREATE FUNCTION pg_temp.clean_code() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.code := UPPER(TRIM(NEW.code));\n    RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER clean_order_code BEFORE INSERT ON sqlka_trigger_orders\nFOR EACH ROW EXECUTE FUNCTION pg_temp.clean_code();\nINSERT INTO sqlka_trigger_orders VALUES (' msk-01 ') RETURNING code;\n-- Ожидается: MSK-01.",
       "question": "В таблице sqlka_trigger_orders(code) уже настроен BEFORE INSERT, который применяет UPPER(TRIM(NEW.code)). Вставь « tver-02 » и сразу получи сохранённый код.",
       "hint": "В конце INSERT добавь RETURNING code.",
-      "answer": "CREATE TEMP TABLE sqlka_trigger_orders(code text);\nCREATE FUNCTION pg_temp.clean_code() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.code := UPPER(TRIM(NEW.code));\n    RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER clean_order_code BEFORE INSERT ON sqlka_trigger_orders\nFOR EACH ROW EXECUTE FUNCTION pg_temp.clean_code();\nINSERT INTO sqlka_trigger_orders VALUES (' tver-02 ') RETURNING code;\n-- Ожидается: TVER-02."
+      "answer": "CREATE TEMP TABLE sqlka_trigger_orders(code text);\nCREATE FUNCTION pg_temp.clean_code() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n    NEW.code := UPPER(TRIM(NEW.code));\n    RETURN NEW;\nEND;\n$$;\nCREATE TRIGGER clean_order_code BEFORE INSERT ON sqlka_trigger_orders\nFOR EACH ROW EXECUTE FUNCTION pg_temp.clean_code();\nINSERT INTO sqlka_trigger_orders VALUES (' tver-02 ') RETURNING code;\n-- Ожидается: TVER-02.",
+      "explanation": "Триггер обрабатывает значение до вставки. RETURNING сразу показывает очищенный код TVER-02."
     },
     "sources": [
       {
@@ -5398,7 +6214,15 @@
     ],
     "interview": {
       "question": "Что такое partition pruning?",
-      "answer": "Это исключение партиций, границы которых несовместимы с условиями запроса. Например, при отборе декабрьских заказов PostgreSQL может исключить ноябрьскую партицию и не читать её."
+      "answer": "Это исключение партиций, границы которых несовместимы с условиями запроса. Например, при отборе декабрьских заказов PostgreSQL может исключить ноябрьскую партицию и не читать её.",
+      "examples": [
+        {
+          "title": "Какие партиции вошли в план за декабрь",
+          "lang": "PostgreSQL",
+          "code": "CREATE TEMP TABLE demo_by_month(day date)\nPARTITION BY RANGE (day);\nCREATE TEMP TABLE demo_nov PARTITION OF demo_by_month\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE demo_dec PARTITION OF demo_by_month\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\n\nEXPLAIN (COSTS OFF)\nSELECT * FROM demo_by_month\nWHERE day >= DATE '2026-12-01'\n  AND day < DATE '2027-01-01';",
+          "result": "При включённом отсечении партиций в плане останется сканирование demo_dec. Ноябрьский диапазон не пересекается с условиями запроса."
+        }
+      ]
     },
     "question": "Попадает ли заказ от 1 января в декабрьскую партицию с TO ('2027-01-01')?",
     "hint": "Вспомни, включается ли правая граница RANGE.",
@@ -5409,7 +6233,8 @@
       "example": "CREATE TEMP TABLE sqlka_part_orders(order_id integer, order_date date) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE sqlka_part_nov PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE sqlka_part_dec PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO sqlka_part_orders VALUES (101, '2026-11-30'), (102, '2026-12-01');\nSELECT order_id, tableoid::regclass AS source FROM sqlka_part_orders\nWHERE order_date >= DATE '2026-12-01' AND order_date < DATE '2027-01-01';\n-- Ожидается: 102 | sqlka_part_dec.",
       "question": "Из sqlka_part_orders(order_id, order_date) выбери ноябрьские заказы, указав обе границы дат. Выведи номер и физическую таблицу через tableoid::regclass.",
       "hint": "Нижняя граница ноября — 1 ноября, верхняя — 1 декабря.",
-      "answer": "CREATE TEMP TABLE sqlka_part_orders(order_id integer, order_date date) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE sqlka_part_nov PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE sqlka_part_dec PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO sqlka_part_orders VALUES (101, '2026-11-30'), (102, '2026-12-01');\nSELECT order_id, tableoid::regclass AS source FROM sqlka_part_orders\nWHERE order_date >= DATE '2026-11-01' AND order_date < DATE '2026-12-01';\n-- Ожидается: 101 | sqlka_part_nov."
+      "answer": "CREATE TEMP TABLE sqlka_part_orders(order_id integer, order_date date) PARTITION BY RANGE (order_date);\nCREATE TEMP TABLE sqlka_part_nov PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-11-01') TO ('2026-12-01');\nCREATE TEMP TABLE sqlka_part_dec PARTITION OF sqlka_part_orders\nFOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nINSERT INTO sqlka_part_orders VALUES (101, '2026-11-30'), (102, '2026-12-01');\nSELECT order_id, tableoid::regclass AS source FROM sqlka_part_orders\nWHERE order_date >= DATE '2026-11-01' AND order_date < DATE '2026-12-01';\n-- Ожидается: 101 | sqlka_part_nov.",
+      "explanation": "Условие от начала ноября до начала декабря исключает декабрь. tableoid показывает физическую таблицу строки."
     },
     "sources": [
       {
@@ -5421,6 +6246,14 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Проверяем обе границы декабря",
+        "lang": "PostgreSQL",
+        "code": "SELECT day,\n       day >= DATE '2026-12-01' AND day < DATE '2027-01-01'\n         AS in_december\nFROM (VALUES (DATE '2026-12-01'), (DATE '2026-12-31'),\n             (DATE '2027-01-01')) AS dates(day)\nORDER BY day;",
+        "result": "Получим TRUE, TRUE, FALSE. Нижняя граница FROM включается в диапазон, а верхняя TO исключается."
       }
     ]
   },
@@ -5476,7 +6309,15 @@
     ],
     "interview": {
       "question": "Как заполнить пропущенные даты в отчёте?",
-      "answer": "Сгенерирую календарь и присоединю к нему подготовленные дневные итоги через LEFT JOIN. Заменю NULL на ноль, только если отсутствие строки по смыслу означает нулевую активность."
+      "answer": "Сгенерирую календарь и присоединю к нему подготовленные дневные итоги через LEFT JOIN. Заменю NULL на ноль, только если отсутствие строки по смыслу означает нулевую активность.",
+      "examples": [
+        {
+          "title": "Заполняем календарь, если все дни загружены",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Если магазин передал полные данные и 2 декабря продаж не было, COALESCE подставит ноль. Получим 100, 0 и 60 ₽."
+        }
+      ]
     },
     "question": "Источник не загрузил продажи за 2 декабря. Стоит ли считать выручку нулевой?",
     "hint": "Этот пропуск говорит о данных, а не о фактическом числе покупок.",
@@ -5487,7 +6328,8 @@
       "example": "WITH daily(day, revenue) AS (VALUES (DATE '2026-12-01', 100), (DATE '2026-12-03', 60))\nSELECT g.day::date, COALESCE(d.revenue, 0) AS revenue\nFROM generate_series(TIMESTAMP '2026-12-01', TIMESTAMP '2026-12-03', INTERVAL '1 day') AS g(day)\nLEFT JOIN daily d ON d.day = g.day::date ORDER BY g.day;\n-- Ожидается: 100, 0, 60 по датам 1–3 декабря.",
       "question": "В daily(day, revenue) есть продажи 1 и 3 декабря. Сформируй полный ряд с 1 по 4 декабря. Дни без продаж показывай как 0.",
       "hint": "В generate_series измени конец периода на 4 декабря.",
-      "answer": "WITH daily(day, revenue) AS (VALUES (DATE '2026-12-01', 100), (DATE '2026-12-03', 60))\nSELECT g.day::date, COALESCE(d.revenue, 0) AS revenue\nFROM generate_series(TIMESTAMP '2026-12-01', TIMESTAMP '2026-12-04', INTERVAL '1 day') AS g(day)\nLEFT JOIN daily d ON d.day = g.day::date ORDER BY g.day;\n-- Ожидается: 100, 0, 60, 0 по датам 1–4 декабря."
+      "answer": "WITH daily(day, revenue) AS (VALUES (DATE '2026-12-01', 100), (DATE '2026-12-03', 60))\nSELECT g.day::date, COALESCE(d.revenue, 0) AS revenue\nFROM generate_series(TIMESTAMP '2026-12-01', TIMESTAMP '2026-12-04', INTERVAL '1 day') AS g(day)\nLEFT JOIN daily d ON d.day = g.day::date ORDER BY g.day;\n-- Ожидается: 100, 0, 60, 0 по датам 1–4 декабря.",
+      "explanation": "Календарь даёт все четыре дня. LEFT JOIN сохраняет дни без строк продаж, а COALESCE подставляет 0, если отсутствие продаж подтверждено."
     },
     "sources": [
       {
@@ -5499,6 +6341,14 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/functions-srf.html"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Отличаем сбой загрузки от нулевых продаж",
+        "lang": "PostgreSQL",
+        "code": "WITH calendar(day, loaded) AS (VALUES\n  (DATE '2026-12-01', true), (DATE '2026-12-02', false),\n  (DATE '2026-12-03', true), (DATE '2026-12-04', true)\n), daily(day, revenue) AS (VALUES\n  (DATE '2026-12-01', 100), (DATE '2026-12-03', 60)\n)\nSELECT day, CASE WHEN loaded THEN COALESCE(revenue, 0) END AS revenue\nFROM calendar LEFT JOIN daily USING (day)\nORDER BY day;",
+        "result": "2 декабря загрузка не завершилась, поэтому CASE вернёт NULL. За 4 декабря данные полные, продаж нет и выручка равна 0. Признак loaded берём из контроля загрузок."
       }
     ]
   },
@@ -5553,7 +6403,15 @@
     ],
     "interview": {
       "question": "Как посчитать retention по когортам?",
-      "answer": "Сгруппирую пользователей по месяцу регистрации и сохраню исходный размер каждой когорты. Для нужного месяца посчитаю уникальных активных пользователей из когорты и разделю на её размер."
+      "answer": "Сгруппирую пользователей по месяцу регистрации и сохраню исходный размер каждой когорты. Для нужного месяца посчитаю уникальных активных пользователей из когорты и разделю на её размер.",
+      "examples": [
+        {
+          "title": "Удержание декабрьской когорты за январь",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Два январских события Анны дают одного вернувшегося клиента благодаря COUNT(DISTINCT e.user_id). LEFT JOIN сохраняет в когорте и Олега. Получается 1 из 2, то есть 50 %."
+        }
+      ]
     },
     "question": "Анна выполнила два действия, Олег — ни одного. Сколько уникальных клиентов вернулось?",
     "hint": "Мы считаем людей, а не события.",
@@ -5564,7 +6422,8 @@
       "example": "WITH december_users(user_id) AS (VALUES (7), (8)),\nevents(user_id, event_date) AS (VALUES\n    (7, DATE '2027-01-05'), (7, DATE '2027-01-10'), (8, DATE '2027-02-01'))\nSELECT COUNT(DISTINCT u.user_id) AS cohort_size, COUNT(DISTINCT e.user_id) AS returned,\n       ROUND(100.0 * COUNT(DISTINCT e.user_id) / NULLIF(COUNT(DISTINCT u.user_id), 0), 1) AS retention_pct\nFROM december_users u\nLEFT JOIN events e ON e.user_id = u.user_id\n    AND e.event_date >= DATE '2027-01-01' AND e.event_date < DATE '2027-02-01';\n-- Ожидается: 2 | 1 | 50.0.",
       "question": "В december_users(user_id) есть участники декабрьской когорты. В events(user_id, event_date) есть активности. Покажи сколько уникальных участников когорты активно в январе 2027.",
       "hint": "Отбери январь и считай DISTINCT по user_id.",
-      "answer": "WITH december_users(user_id) AS (VALUES (7), (8)),\nevents(user_id, event_date) AS (VALUES\n    (7, DATE '2027-01-05'), (7, DATE '2027-01-10'), (8, DATE '2027-02-01'))\nSELECT COUNT(DISTINCT u.user_id) AS returned\nFROM december_users u JOIN events e USING (user_id)\nWHERE e.event_date >= DATE '2027-01-01' AND e.event_date < DATE '2027-02-01';\n-- Ожидается: 1."
+      "answer": "WITH december_users(user_id) AS (VALUES (7), (8)),\nevents(user_id, event_date) AS (VALUES\n    (7, DATE '2027-01-05'), (7, DATE '2027-01-10'), (8, DATE '2027-02-01'))\nSELECT COUNT(DISTINCT u.user_id) AS returned\nFROM december_users u JOIN events e USING (user_id)\nWHERE e.event_date >= DATE '2027-01-01' AND e.event_date < DATE '2027-02-01';\n-- Ожидается: 1.",
+      "explanation": "Два события Анны дают одного вернувшегося клиента. COUNT(DISTINCT ...) считает её один раз."
     },
     "sources": [
       {
@@ -5631,7 +6490,15 @@
     ],
     "interview": {
       "question": "Как избежать удвоения выручки при JOIN с возвратами?",
-      "answer": "Сначала проверю, что означает строка в каждой таблице. Суммирую частичные возвраты по order_id, затем присоединю один итог на заказ и сверю количество строк и сумму."
+      "answer": "Сначала проверю, что означает строка в каждой таблице. Суммирую частичные возвраты по order_id, затем присоединю один итог на заказ и сверю количество строк и сумму.",
+      "examples": [
+        {
+          "title": "Вычитаем все возвраты один раз",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Группировка даёт один возврат на 300 ₽ по заказу № 101. После соединения остаются 700 ₽ у № 101 и 600 ₽ у № 102. Для заказа без возвратов COALESCE даёт 0."
+        }
+      ]
     },
     "question": "Сколько строк даст прямой JOIN для заказа № 101 с двумя возвратами?",
     "hint": "Каждая запись возврата найдёт тот же заказ.",
@@ -5642,7 +6509,8 @@
       "example": "WITH orders(order_id, amount) AS (VALUES (101, 1000), (102, 600)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200)),\nrefunds_by_order AS (SELECT order_id, SUM(amount) AS total_refunded FROM refunds GROUP BY order_id)\nSELECT o.order_id, o.amount - COALESCE(r.total_refunded, 0) AS net\nFROM orders o LEFT JOIN refunds_by_order r USING (order_id) ORDER BY o.order_id;\n-- Ожидается: 101 | 700; 102 | 600.",
       "question": "Есть orders(order_id, amount) и агрегированный refunds_by_order(order_id, total_refunded). Посчитай общую выручку за вычетом возвратов. Заказ без возвратов должен учитываться полностью.",
       "hint": "Используй LEFT JOIN, замену NULL и SUM чистых сумм.",
-      "answer": "WITH orders(order_id, amount) AS (VALUES (101, 1000), (102, 600)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200)),\nrefunds_by_order AS (SELECT order_id, SUM(amount) AS total_refunded FROM refunds GROUP BY order_id)\nSELECT SUM(o.amount - COALESCE(r.total_refunded, 0)) AS net_revenue\nFROM orders o LEFT JOIN refunds_by_order r USING (order_id);\n-- Ожидается: 1300."
+      "answer": "WITH orders(order_id, amount) AS (VALUES (101, 1000), (102, 600)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200)),\nrefunds_by_order AS (SELECT order_id, SUM(amount) AS total_refunded FROM refunds GROUP BY order_id)\nSELECT SUM(o.amount - COALESCE(r.total_refunded, 0)) AS net_revenue\nFROM orders o LEFT JOIN refunds_by_order r USING (order_id);\n-- Ожидается: 1300.",
+      "explanation": "Агрегация возвратов до JOIN оставляет одну сумму на заказ. Его выручка учитывается один раз."
     },
     "sources": [
       {
@@ -5654,6 +6522,14 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/queries-table-expressions.html"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Как при соединении удваивается сумма заказа",
+        "lang": "PostgreSQL",
+        "code": "WITH orders(order_id, amount) AS (VALUES (101, 1000)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200))\nSELECT o.order_id, o.amount AS sale, r.amount AS refund\nFROM orders o JOIN refunds r USING (order_id)\nORDER BY r.amount;",
+        "result": "В обеих строках будет продажа на 1 000 ₽. Возвраты составят 100 и 200 ₽. Если сложить sale после такого JOIN, получится ошибочная сумма 2 000 ₽."
       }
     ]
   },
@@ -5732,7 +6608,15 @@
     ],
     "interview": {
       "question": "Как получить топ-2 заказа по каждому городу?",
-      "answer": "Уточню, нужны ровно две строки или включаются все заказы с равной суммой. Для двух строк пронумерую заказы через ROW_NUMBER по городу, отсортирую по сумме и номеру, затем оставлю rn <= 2."
+      "answer": "Уточню, нужны ровно две строки или включаются все заказы с равной суммой. Для двух строк пронумерую заказы через ROW_NUMBER по городу, отсортирую по сумме и номеру, затем оставлю rn <= 2.",
+      "examples": [
+        {
+          "title": "Как выбрать второй заказ при равной сумме",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "В Казани № 102 получает первое место за 1 200 ₽. При равных 900 ₽ дополнительная сортировка по order_id даёт № 101 второе место, а № 103 — третье. Фильтр rn <= 2 оставит первые два."
+        }
+      ]
     },
     "question": "Почему из двух заказов по 900 ₽ выбран № 101?",
     "hint": "Вспомни второй столбец в ORDER BY окна.",
@@ -5743,7 +6627,8 @@
       "example": "WITH orders(order_id, city, amount) AS (VALUES\n    (101, 'Казань', 900), (102, 'Казань', 1200), (103, 'Казань', 900), (104, 'Тверь', 600))\nSELECT city, order_id FROM (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY city ORDER BY amount DESC, order_id) AS rn\n    FROM orders\n) ranked WHERE rn <= 2 ORDER BY city, rn, order_id;\n-- Ожидается: Казань | 102; Казань | 101; Тверь | 104.",
       "question": "Из orders(order_id, city, amount) верни заказы из первых двух разных уровней суммы каждого города. Сохрани все заказы с равной суммой. Вывод отсортируй по городу, рангу и номеру заказа.",
       "hint": "Используй DENSE_RANK только по amount внутри города. order_id оставь для сортировки готового результата.",
-      "answer": "WITH orders(order_id, city, amount) AS (VALUES\n    (101, 'Казань', 900), (102, 'Казань', 1200), (103, 'Казань', 900), (104, 'Тверь', 600))\nSELECT city, order_id FROM (\n    SELECT *, DENSE_RANK() OVER (PARTITION BY city ORDER BY amount DESC) AS rn\n    FROM orders\n) ranked WHERE rn <= 2 ORDER BY city, rn, order_id;\n-- Ожидается: Казань | 102; Казань | 101; Казань | 103; Тверь | 104."
+      "answer": "WITH orders(order_id, city, amount) AS (VALUES\n    (101, 'Казань', 900), (102, 'Казань', 1200), (103, 'Казань', 900), (104, 'Тверь', 600))\nSELECT city, order_id FROM (\n    SELECT *, DENSE_RANK() OVER (PARTITION BY city ORDER BY amount DESC) AS rn\n    FROM orders\n) ranked WHERE rn <= 2 ORDER BY city, rn, order_id;\n-- Ожидается: Казань | 102; Казань | 101; Казань | 103; Тверь | 104.",
+      "explanation": "Оба заказа Казани на 900 ₽ получают ранг 2. order_id используется только для вывода, чтобы не разбивать ничьи."
     },
     "sources": [
       {
@@ -5770,7 +6655,14 @@
       {
         "question": "Как вывести топ-3 заказа по сумме для каждого клиента?",
         "answer": "Внутри каждого customer_id нумерую заказы через ROW_NUMBER по убыванию суммы, а при равенстве по order_id. Во внешнем запросе оставляю rn <= 3. Если нужны все заказы с тремя наибольшими различными суммами, использую DENSE_RANK только по сумме, тогда строк может быть больше трёх.",
-        "sql": "WITH orders(customer_id,order_id,order_amount) AS (\n VALUES (7,1,900),(7,2,800),(7,3,700),(7,4,700),(8,5,500)\n), ranked AS (\n SELECT *, ROW_NUMBER() OVER (\n   PARTITION BY customer_id\n   ORDER BY order_amount DESC NULLS LAST, order_id\n ) AS rn FROM orders\n)\nSELECT customer_id, order_id, order_amount\nFROM ranked WHERE rn <= 3 ORDER BY customer_id, rn;\n-- Клиент 7 → 1, 2, 3. Клиент 8 → 5.\n-- DENSE_RANK() OVER (PARTITION BY customer_id ORDER BY order_amount DESC)\n-- добавит № 4. В примере все суммы известны."
+        "examples": [
+          {
+            "title": "Три строки или три уровня суммы",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(customer_id,order_id,order_amount) AS (\n VALUES (7,1,900),(7,2,800),(7,3,700),(7,4,700),(8,5,500)\n), ranked AS (\n SELECT *, ROW_NUMBER() OVER (\n   PARTITION BY customer_id\n   ORDER BY order_amount DESC NULLS LAST, order_id\n ) AS rn FROM orders\n)\nSELECT customer_id, order_id, order_amount\nFROM ranked WHERE rn <= 3 ORDER BY customer_id, rn;\n-- Клиент 7 → 1, 2, 3. Клиент 8 → 5.\n-- DENSE_RANK() OVER (PARTITION BY customer_id ORDER BY order_amount DESC)\n-- добавит № 4. В примере все суммы известны.",
+            "result": "Для клиента 7 номера 1, 2, 3 проходят фильтр, № 4 с такой же суммой остаётся за пределами тройки. При DENSE_RANK по одной сумме № 4 тоже прошёл бы."
+          }
+        ]
       }
     ],
     "mockTitle": "Топ-3 заказа каждого клиента"
@@ -5831,7 +6723,15 @@
     "answer": "Одна. Обе паузы по 20 минут, хотя между первым и последним кликом прошло 40 минут.",
     "interview": {
       "question": "Как разбить клики на сессии после паузы больше 30 минут?",
-      "answer": "Для каждого пользователя сортирую клики по времени и ID и через LAG беру предыдущий момент. Первый клик и каждый разрыв больше 30 минут отмечаю единицей, остальные нулём. Накопительная сумма меток внутри пользователя даёт номер сессии."
+      "answer": "Для каждого пользователя сортирую клики по времени и ID и через LAG беру предыдущий момент. Первый клик и каждый разрыв больше 30 минут отмечаю единицей, остальные нулём. Накопительная сумма меток внутри пользователя даёт номер сессии.",
+      "examples": [
+        {
+          "title": "Нумеруем сессии по разрыву между кликами",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Для пользователя 7 паузы равны 30 и 31 минуте. Метки начала 1, 0, 1 превращаются в номера 1, 1, 2. У пользователя 8 нумерация начинается заново."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -5839,7 +6739,8 @@
       "example": "WITH clicks(user_id, click_id, click_time) AS (VALUES\n (7,1,TIMESTAMP '2026-12-14 10:00'),(7,2,TIMESTAMP '2026-12-14 10:30'),\n (7,3,TIMESTAMP '2026-12-14 11:01'),(8,4,TIMESTAMP '2026-12-14 10:15')\n), prev AS (\n SELECT *, LAG(click_time) OVER (\n   PARTITION BY user_id ORDER BY click_time, click_id\n ) AS prev_time FROM clicks\n), flags AS (\n SELECT *, CASE WHEN prev_time IS NULL\n    OR click_time - prev_time > INTERVAL '30 minutes'\n    THEN 1 ELSE 0 END AS starts FROM prev\n), numbered AS (\n SELECT *, SUM(starts) OVER (\n   PARTITION BY user_id ORDER BY click_time, click_id\n   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n ) AS session_id FROM flags\n)\nSELECT user_id, click_id, session_id FROM numbered\nORDER BY user_id, click_time, click_id;\n-- (7,1,1), (7,2,1), (7,3,2), (8,4,1)",
       "question": "В numbered уже есть user_id, session_id и click_time. Как получить начало, конец и число кликов только для сессий с более чем 10 кликами?",
       "hint": "Сравни две соседние паузы с 30 минутами.",
-      "answer": "SELECT user_id, session_id, MIN(click_time), MAX(click_time), COUNT(*)\nFROM numbered GROUP BY user_id, session_id HAVING COUNT(*) > 10;"
+      "answer": "SELECT user_id, session_id, MIN(click_time), MAX(click_time), COUNT(*)\nFROM numbered GROUP BY user_id, session_id HAVING COUNT(*) > 10;",
+      "explanation": "Группируем по пользователю и номеру сессии, потому что номера повторяются у разных людей. С 10 кликами сессия не пройдёт, с 11 пройдёт."
     },
     "sources": [
       {
@@ -5850,6 +6751,14 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Три клика за 40 минут",
+        "lang": "PostgreSQL",
+        "code": "WITH clicks(t) AS (\n  VALUES (TIME '10:00'), (TIME '10:20'), (TIME '10:40')\n), gaps AS (\n  SELECT t, t - LAG(t) OVER (ORDER BY t) AS gap\n  FROM clicks\n)\nSELECT t, gap, CASE WHEN gap IS NULL\n                     OR gap > INTERVAL '30 minutes'\n                   THEN 1 ELSE 0 END AS starts\nFROM gaps ORDER BY t;",
+        "result": "Получатся метки 1, 0, 0. Между соседними кликами прошло по 20 минут. Только первый клик открывает сессию."
       }
     ]
   },
@@ -5907,7 +6816,15 @@
     "answer": "Сначала группируй по магазину и месяцу, затем добавь PARTITION BY shop_id перед ORDER BY month_start.",
     "interview": {
       "question": "Как посчитать накопительную сумму продаж по месяцам и зачем?",
-      "answer": "Сначала суммирую продажи по месяцу с учётом года. Затем считаю оконную SUM месячных итогов в порядке месяцев от первой строки до текущей. Так видно, когда накопленные продажи достигли цели."
+      "answer": "Сначала суммирую продажи по месяцу с учётом года. Затем считаю оконную SUM месячных итогов в порядке месяцев от первой строки до текущей. Так видно, когда накопленные продажи достигли цели.",
+      "examples": [
+        {
+          "title": "Нарастающий итог через границу года",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "В декабре сумма 100 + 50 равна 150 ₽. В январе добавляются ещё 40 ₽. Итог 190 ₽ включает оба месяца, поэтому видно, когда достигнут план в 180 ₽."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -5915,7 +6832,8 @@
       "example": "WITH sales(sold_at,amount) AS (VALUES\n (DATE '2025-12-01',100),(DATE '2025-12-10',50),(DATE '2026-01-01',40)\n), monthly AS (\n SELECT date_trunc('month', sold_at::timestamp)::date AS month_start,\n        SUM(amount) AS revenue\n FROM sales GROUP BY 1\n)\nSELECT month_start, revenue, SUM(revenue) OVER (\n ORDER BY month_start ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total FROM monthly ORDER BY month_start;\n-- 2025-12-01 → 150, 150. 2026-01-01 → 40, 190.",
       "question": "В monthly(shop_id, month_start, revenue) по одной строке на магазин и месяц. Напиши накопительную сумму отдельно для каждого магазина.",
       "hint": "Сохрани магазин на этапе группировки.",
-      "answer": "SELECT shop_id, month_start, SUM(revenue) OVER (\n PARTITION BY shop_id ORDER BY month_start\n ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total FROM monthly ORDER BY shop_id, month_start;"
+      "answer": "SELECT shop_id, month_start, SUM(revenue) OVER (\n PARTITION BY shop_id ORDER BY month_start\n ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total FROM monthly ORDER BY shop_id, month_start;",
+      "explanation": "У каждого магазина свой накопительный итог. Для выручки 10 и 20 получим 10 и 30. Другой магазин начинает с собственной суммы."
     },
     "sources": [
       {
@@ -5926,6 +6844,14 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Отдельный итог для каждого магазина",
+        "lang": "PostgreSQL",
+        "code": "WITH sales(shop_id, day, amount) AS (VALUES\n  (1, DATE '2025-12-01', 100), (1, DATE '2025-12-10', 50),\n  (1, DATE '2026-01-01', 40), (2, DATE '2026-01-01', 70)\n), monthly AS (\n  SELECT shop_id, date_trunc('month', day::timestamp)::date AS m,\n         SUM(amount) AS revenue\n  FROM sales GROUP BY shop_id, m\n)\nSELECT shop_id, m, SUM(revenue) OVER (\n  PARTITION BY shop_id ORDER BY m\n  ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n) AS running_total\nFROM monthly ORDER BY shop_id, m;",
+        "result": "В магазине № 1 итог вырастет со 150 до 190 ₽. У магазина № 2 будет свой итог 70 ₽, потому что PARTITION BY начинает расчёт заново для каждого магазина."
       }
     ]
   },
@@ -5985,7 +6911,15 @@
     "answer": "Одна строка, три штуки и 90 ₽ выручки.",
     "interview": {
       "question": "Как через CTE выбрать три товара с максимальной выручкой?",
-      "answer": "В CTE группирую продажи по product_id и считаю SUM(quantity * price). Снаружи сортирую выручку по убыванию, при равенстве по ID товара и беру LIMIT 3. COUNT покажет число строк продаж, а не денежную сумму."
+      "answer": "В CTE группирую продажи по product_id и считаю SUM(quantity * price). Снаружи сортирую выручку по убыванию, при равенстве по ID товара и беру LIMIT 3. COUNT покажет число строк продаж, а не денежную сумму.",
+      "examples": [
+        {
+          "title": "От стоимости позиции до тройки лидеров",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "В CTE totals каждая строка соответствует товару. После сортировки получаем B с 90 ₽, C с 60 ₽ и D с 40 ₽. У A две строки продаж, но выручка всего 20 ₽."
+        }
+      ]
     },
     "practice": {
       "dialect": "PostgreSQL",
@@ -5993,7 +6927,8 @@
       "example": "WITH sales(product_id,quantity,price) AS (VALUES\n ('A',1,10),('A',1,10),('B',3,30),('C',1,60),('D',2,20)\n), totals AS (\n SELECT product_id, SUM(quantity * price) AS revenue\n FROM sales GROUP BY product_id\n)\nSELECT product_id, revenue FROM totals\nORDER BY revenue DESC, product_id LIMIT 3;\n-- B 90, C 60, D 40",
       "question": "В sales(product_id, quantity, price) цена дана за штуку. Выведи три товара с наибольшей выручкой через CTE.",
       "hint": "Различай строки, штуки и деньги.",
-      "answer": "WITH totals AS (\n SELECT product_id, SUM(quantity * price) AS revenue\n FROM sales GROUP BY product_id\n)\nSELECT * FROM totals ORDER BY revenue DESC, product_id LIMIT 3;"
+      "answer": "WITH totals AS (\n SELECT product_id, SUM(quantity * price) AS revenue\n FROM sales GROUP BY product_id\n)\nSELECT * FROM totals ORDER BY revenue DESC, product_id LIMIT 3;",
+      "explanation": "У товара B одна продажа на 3 × 30 = 90 ₽. Сначала суммируем деньги по товарам, затем выбираем три наибольшие суммы."
     },
     "sources": [
       {
@@ -6004,6 +6939,14 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      }
+    ],
+    "examples": [
+      {
+        "title": "Сравниваем строки, штуки и деньги",
+        "lang": "PostgreSQL",
+        "code": "WITH sales(product_id, quantity, price) AS (\n  VALUES ('B', 3, 30)\n)\nSELECT COUNT(*) AS sale_rows,\n       SUM(quantity) AS units,\n       SUM(quantity * price) AS revenue\nFROM sales;",
+        "result": "Одна строка означает продажу трёх штук. По 30 ₽ за штуку выручка составляет 90 ₽."
       }
     ]
   }
