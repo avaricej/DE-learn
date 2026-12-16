@@ -4397,7 +4397,9 @@
       "SQL мидл",
       "TRUNCATE",
       "CASCADE",
-      "FK"
+      "FK",
+      "DELETE и TRUNCATE RESTART IDENTITY",
+      "первичный и внешний ключи"
     ],
     "context": "Магазин хранит клиентов и заказы в отдельных таблицах. Нужно узнать, кому принадлежит заказ № 102.",
     "summary": [
@@ -4440,7 +4442,7 @@
     ],
     "interview": {
       "question": "Чем первичный ключ отличается от внешнего?",
-      "answer": "Первичный ключ однозначно определяет строку своей таблицы. Внешний ключ ссылается на ключ другой таблицы и позволяет проверить, что связанная запись существует.",
+      "answer": "PRIMARY KEY однозначно определяет строку, требует уникальности и запрещает NULL во всех столбцах ключа. FOREIGN KEY обеспечивает ссылочную целостность, например проверяет, что указанный в заказе клиент существует. У одного клиента может быть много заказов.",
       "examples": [
         {
           "title": "Два заказа одного покупателя",
@@ -4448,7 +4450,11 @@
           "code": "CREATE TEMP TABLE demo_clients (\n  customer_id int PRIMARY KEY\n);\nCREATE TEMP TABLE demo_orders (\n  order_id int PRIMARY KEY,\n  customer_id int NOT NULL REFERENCES demo_clients(customer_id)\n);\nINSERT INTO demo_clients VALUES (7);\nINSERT INTO demo_orders VALUES (101, 7), (102, 7)\nRETURNING order_id, customer_id;",
           "result": "Обе строки (101, 7) и (102, 7) допустимы. Номера заказов уникальны, а внешний ключ может несколько раз ссылаться на существующего клиента № 7."
         }
-      ]
+      ],
+      "note": "У таблицы один первичный ключ, он может быть составным. Внешних ключей может быть несколько. Ссылка возможна и внутри одной таблицы, например employee.manager_id → employee.id. Для одиночного внешнего ключа NULL допустим, если нет NOT NULL.",
+      "rounds": {
+        "Мок SQL · 16 декабря": 11
+      }
     },
     "question": "Могут ли заказы № 101 и № 102 иметь одинаковый customer_id?",
     "hint": "Подумай, может ли клиент оформить два заказа.",
@@ -4495,6 +4501,22 @@
             "result": "В учебной транзакции указываем обе временные таблицы. В дочерней остаётся 0 строк, включая строку с NULL. ROLLBACK отменяет эксперимент."
           }
         ]
+      },
+      {
+        "question": "Что будет с автоинкрементом после DELETE всех строк и TRUNCATE?",
+        "answer": "В PostgreSQL DELETE и обычный TRUNCATE сохраняют текущее состояние последовательности. Для сброса до её начального значения используют TRUNCATE ... RESTART IDENTITY. Это касается последовательностей, принадлежащих столбцам очищаемых таблиц.",
+        "note": "Сначала назови СУБД. Сбрасывается счётчик, а свойство автоматической генерации ID сохраняется. В примере старт задан равным 10.",
+        "examples": [
+          {
+            "title": "Какой ID получит следующая строка",
+            "lang": "PostgreSQL",
+            "code": "BEGIN;\nCREATE TEMP TABLE demo_ids (\n  id int GENERATED ALWAYS AS IDENTITY (START WITH 10)\n);\nINSERT INTO demo_ids DEFAULT VALUES RETURNING id;\nDELETE FROM demo_ids;\nINSERT INTO demo_ids DEFAULT VALUES RETURNING id;\nTRUNCATE pg_temp.demo_ids;\nINSERT INTO demo_ids DEFAULT VALUES RETURNING id;\nTRUNCATE pg_temp.demo_ids RESTART IDENTITY;\nINSERT INTO demo_ids DEFAULT VALUES RETURNING id;\nROLLBACK;",
+            "result": "Последовательно получим 10, 11, 12 и снова 10. Весь опыт проходит на временной таблице и отменяется в конце."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 2
+        }
       }
     ],
     "mockTitle": "TRUNCATE и внешние ключи"
@@ -4511,7 +4533,8 @@
       "мок SQL",
       "SQL мидл",
       "DISTINCT и GROUP BY",
-      "уникальные комбинации"
+      "уникальные комбинации",
+      "логический порядок выполнения SQL"
     ],
     "context": "Поддержке нужен самый дорогой из оплаченных заказов. При одинаковой сумме выбираем заказ с меньшим номером.",
     "summary": [
@@ -4595,6 +4618,11 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · логический порядок выполнения SQL",
+        "url": "https://www.postgresql.org/docs/current/sql-select.html"
       }
     ],
     "followups": [
@@ -4609,9 +4637,25 @@
             "result": "DISTINCT даёт клиентов 7 и 8. После группировки и фильтра по сумме остаётся только клиент 7 с выручкой 1 500 ₽."
           }
         ]
+      },
+      {
+        "question": "В каком логическом порядке обрабатываются части SELECT и зачем это знать?",
+        "answer": "Сначала FROM и JOIN, затем WHERE, GROUP BY и HAVING. После этого вычисляются оконные функции и выражения SELECT, затем идут DISTINCT, ORDER BY и ограничение результата через OFFSET и LIMIT. Поэтому в PostgreSQL псевдоним из SELECT можно использовать в ORDER BY, но в HAVING нужно повторить агрегат.",
+        "note": "Это логическая модель запроса. Физический порядок чтения таблиц, фильтрации и соединений смотри в EXPLAIN.",
+        "examples": [
+          {
+            "title": "Сначала фильтруем заказы, затем группы",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(uid, paid, amount) AS (\n  VALUES (7,true,600),(7,true,900),(8,true,700),(8,false,900)\n)\nSELECT uid, SUM(amount) AS revenue\nFROM orders\nWHERE paid\nGROUP BY uid\nHAVING SUM(amount) > 1000\nORDER BY revenue DESC\nLIMIT 1;",
+            "result": "WHERE исключает неоплаченные 900 ₽. После группировки у 7 сумма 1 500 ₽, у 8 — 700 ₽. HAVING оставляет только (7, 1500)."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 7
+        }
       }
     ],
-    "mockTitle": "DISTINCT или GROUP BY — как выбрать"
+    "mockTitle": "Логический порядок SELECT, DISTINCT и GROUP BY"
   },
   {
     "id": "sql-aggregation",
@@ -4629,7 +4673,9 @@
       "одна группа",
       "DISTINCT vs GROUP BY",
       "DISTINCT или GROUP BY",
-      "дедупликация"
+      "дедупликация",
+      "HAVING COUNT",
+      "скорость DISTINCT и GROUP BY"
     ],
     "context": "Есть три оплаченных заказа. Нужно посчитать выручку по городам и оставить только города с выручкой больше 1 000 ₽.",
     "summary": [
@@ -4718,6 +4764,16 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · HAVING COUNT",
+        "url": "https://www.postgresql.org/docs/current/sql-select.html"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · скорость DISTINCT и GROUP BY",
+        "url": "https://www.postgresql.org/docs/current/using-explain.html"
       }
     ],
     "followups": [
@@ -4730,8 +4786,18 @@
             "lang": "PostgreSQL",
             "code": "SELECT SUM(amount) AS total\nFROM (VALUES (600),(900),(700)) AS t(amount)\nWHERE amount >= 700\nHAVING SUM(amount) > 1500;\n-- 1600. При пороге > 1600 результат пуст.",
             "result": "WHERE пропускает 900 и 700. Сумма 1 600 превышает порог 1 500, поэтому HAVING оставляет одну строку."
+          },
+          {
+            "title": "Проверка порога ровно в 100 заказов",
+            "lang": "PostgreSQL",
+            "code": "SELECT COUNT(*) FROM generate_series(1, 100) AS orders\nHAVING COUNT(*) > 100;\n\nSELECT COUNT(*) FROM generate_series(1, 101) AS orders\nHAVING COUNT(*) > 100;",
+            "result": "Первый SELECT не вернёт строк. Второй вернёт одну строку со значением 101."
           }
-        ]
+        ],
+        "note": "Для SELECT COUNT(*) FROM orders HAVING COUNT(*) > 100 при 101 заказе получаем одну строку со значением 101. При 100 заказах получаем пустой результат. Ноль и отсутствие строки различаются.",
+        "rounds": {
+          "Мок SQL · 16 декабря": 8
+        }
       },
       {
         "question": "Для уникальных значений на миллионах строк быстрее DISTINCT или GROUP BY?",
@@ -4743,7 +4809,11 @@
             "code": "SELECT DISTINCT x FROM (VALUES (7),(7),(8)) t(x);\nSELECT x FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- Оба дают 7 и 8 без гарантии порядка.\nSELECT x, COUNT(*) FROM (VALUES (7),(7),(8)) t(x) GROUP BY x;\n-- 7 встречается дважды, 8 один раз.",
             "result": "У первых двух запросов одинаковый набор значений 7 и 8. Третий запрос дополнительно показывает размер каждой группы."
           }
-        ]
+        ],
+        "note": "Сравни SELECT DISTINCT x и SELECT x GROUP BY x на одинаковых данных. Проверь, видны ли в плане HashAggregate, Sort или Unique, есть ли чтения с диска. Время нельзя предсказать по одному количеству строк.",
+        "rounds": {
+          "Мок SQL · 16 декабря": 16
+        }
       }
     ],
     "mockTitle": "HAVING без GROUP BY и скорость дедупликации"
@@ -4904,7 +4974,9 @@
       "совместимость типов",
       "UNION внутри",
       "HashAggregate",
-      "Sort Unique"
+      "Sort Unique",
+      "UNION и UNION ALL",
+      "UNION 3 и 5 колонок"
     ],
     "context": "Магазин сверяет номера заказов в двух каналах. В A есть № 101 и № 102, в B — № 102 и № 103.",
     "summary": [
@@ -4947,8 +5019,8 @@
       }
     ],
     "interview": {
-      "question": "Чем UNION отличается от UNION ALL?",
-      "answer": "UNION объединяет результаты и удаляет дублирующиеся строки. UNION ALL сохраняет их. Для сравнения строк учитываются все выбранные столбцы.",
+      "question": "Чем UNION отличается от UNION ALL? Когда что использовать?",
+      "answer": "Оба оператора объединяют строки двух результатов. UNION удаляет полные дубли, поэтому подходит для уникального списка клиентов. UNION ALL сохраняет каждое событие и обычно быстрее за счёт отсутствия дедупликации.",
       "examples": [
         {
           "title": "Считаем заказы после объединения",
@@ -4956,7 +5028,11 @@
           "code": "WITH a(id) AS (VALUES (101), (102)),\n     b(id) AS (VALUES (102), (103)),\n     unique_ids AS (SELECT id FROM a UNION SELECT id FROM b),\n     all_ids AS (SELECT id FROM a UNION ALL SELECT id FROM b)\nSELECT (SELECT COUNT(*) FROM unique_ids) AS distinct_rows,\n       (SELECT COUNT(*) FROM all_ids) AS all_rows;",
           "result": "UNION оставит 3 строки, а UNION ALL вернёт 4. Номер 102 встречается в обоих источниках."
         }
-      ]
+      ],
+      "note": "Если два заказа имеют одинаковую сумму, UNION по одной сумме потеряет одно наблюдение. Для подсчёта общей выручки по независимым потокам используй UNION ALL. Для удаления дублей именно по ID нужно отдельно определить правило выбора строки.",
+      "rounds": {
+        "Мок SQL · 16 декабря": 6
+      }
     },
     "question": "Какой заказ есть в B, но отсутствует в A?",
     "hint": "С какой стороны EXCEPT должен стоять список B?",
@@ -5014,7 +5090,11 @@
             "code": "SELECT 1::integer AS id UNION SELECT 2::bigint AS code;\n-- Один столбец id типа bigint со значениями 1 и 2.",
             "result": "Столбец называется id по первому SELECT. Общий тип bigint вмещает оба значения."
           }
-        ]
+        ],
+        "note": "Проверяю типы именно по позициям. PostgreSQL должен подобрать общий тип по правилам неявного преобразования. Например, int и bigint совместимы. Для int и text обычно понадобится явное приведение.",
+        "rounds": {
+          "Мок SQL · 16 декабря": 20
+        }
       },
       {
         "question": "Как СУБД выполняет UNION внутри?",
@@ -5027,6 +5107,22 @@
             "result": "Две одинаковые строки превращаются в одну. В плане ищи узел Unique после Sort либо HashAggregate."
           }
         ]
+      },
+      {
+        "question": "Можно ли объединить через UNION таблицы из трёх и пяти столбцов?",
+        "answer": "Да, если оба SELECT возвращают одинаковое число столбцов и для каждой позиции есть общий тип. Проще перечислить три нужных поля в обеих частях. Если нужны все пять, в узкую часть можно добавить типизированные NULL.",
+        "note": "UNION сопоставляет столбцы по позиции. SELECT * для исходных таблиц разной ширины не подойдёт.",
+        "examples": [
+          {
+            "title": "Дополняем короткую строку двумя полями",
+            "lang": "PostgreSQL",
+            "code": "WITH a(id, name, city) AS (VALUES (1,'Анна','Самара')),\nb(id, name, city, points, active) AS (\n  VALUES (2,'Иван','Казань',30,true)\n)\nSELECT id, name, city, NULL::int AS points, NULL::boolean AS active\nFROM a UNION\nSELECT id, name, city, points, active FROM b\nORDER BY id;",
+            "result": "Получатся две строки по пять полей. У Анны значения points и active неизвестны."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 9
+        }
       }
     ],
     "mockTitle": "UNION, UNION ALL и JOIN — условия и выполнение",
@@ -5054,7 +5150,8 @@
       "CROSS JOIN",
       "декартово произведение",
       "JOIN по нескольким условиям",
-      "ON AND"
+      "ON AND",
+      "порядок JOIN"
     ],
     "context": "Нужно вывести всех клиентов, включая Олега, который ещё не оформил заказ. Анна оформила два.",
     "summary": [
@@ -5143,6 +5240,11 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · порядок JOIN",
+        "url": "https://www.postgresql.org/docs/current/explicit-joins.html"
       }
     ],
     "followups": [
@@ -5169,9 +5271,25 @@
             "result": "Пара (2, 7) совпала по обоим полям. У заказа (1, 7) другой магазин, поэтому платёж к нему не относится."
           }
         ]
+      },
+      {
+        "question": "В каком порядке СУБД выполнит пять JOIN?",
+        "answer": "Планировщик выбирает допустимый порядок соединений по оценкам числа строк и стоимости операций. INNER JOIN обычно можно переставлять, а внешние соединения ограничивают выбор, поскольку нужно сохранить строки без пары. Фактический порядок и число строк проверяю через EXPLAIN ANALYZE.",
+        "note": "Порядок соединений и алгоритм соединения — два разных решения. Например, после выбора пары таблиц планировщик может использовать Hash Join, Merge Join или Nested Loop. Не предполагай, что всегда первой читается самая маленькая таблица.",
+        "examples": [
+          {
+            "title": "Пять соединений в одном плане",
+            "lang": "PostgreSQL",
+            "code": "EXPLAIN (ANALYZE, COSTS OFF)\nSELECT o.id, u.name, p.title, r.city, s.state, d.kind\nFROM (VALUES (101,7,1),(102,8,2)) o(id,uid,pid)\nJOIN (VALUES (7,'Анна'),(8,'Иван')) u(id,name) ON u.id=o.uid\nJOIN (VALUES (1,'Чай'),(2,'Кофе')) p(id,title) ON p.id=o.pid\nJOIN (VALUES (7,'Самара'),(8,'Казань')) r(uid,city) ON r.uid=u.id\nJOIN (VALUES (101,'paid'),(102,'new')) s(id,state) ON s.id=o.id\nLEFT JOIN (VALUES (102,'курьер')) d(id,kind) ON d.id=o.id\nWHERE s.state='paid';",
+            "result": "Запрос оставляет один заказ № 101. LEFT JOIN сохраняет его даже без доставки. В плане найди узлы соединений и их входы. Конкретное дерево зависит от настроек и оценок."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 15
+        }
       }
     ],
-    "mockTitle": "CROSS JOIN и несколько условий в ON"
+    "mockTitle": "CROSS JOIN, условия и порядок соединений"
   },
   {
     "id": "sql-subqueries-cte",
@@ -5194,7 +5312,10 @@
       "SubPlan",
       "loops",
       "NOT EXISTS",
-      "заказы без оплаты"
+      "заказы без оплаты",
+      "CTE и подзапрос",
+      "агрегирующий подзапрос в FROM",
+      "скалярный подзапрос"
     ],
     "context": "Финансам нужны клиенты, которые потратили больше 1 000 ₽. Заказы одного клиента сначала нужно сложить.",
     "summary": [
@@ -5283,20 +5404,35 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · скалярный подзапрос",
+        "url": "https://www.postgresql.org/docs/current/sql-expressions.html"
       }
     ],
     "followups": [
       {
         "question": "Как использовать результат агрегирующего подзапроса в FROM?",
-        "answer": "Помещаю SELECT с GROUP BY в скобки и даю результату имя t. Снаружи обращаюсь к t.user_id и t.n как к столбцам таблицы, например соединяю их с пользователями по ID.",
+        "answer": "Вкладываю агрегирующий SELECT в скобки после FROM и даю результату имя t. Во внешнем запросе обращаюсь к его столбцам, например фильтрую по t.n. JOIN понадобится, если нужно добавить данные из другого источника.",
         "examples": [
+          {
+            "title": "Фильтр по итогам подзапроса без JOIN",
+            "lang": "PostgreSQL",
+            "code": "SELECT t.user_id, t.n\nFROM (\n  SELECT user_id, COUNT(*) AS n\n  FROM (VALUES (7),(7),(8)) AS orders(user_id)\n  GROUP BY user_id\n) AS t\nWHERE t.n >= 2;",
+            "result": "Внутри получаем (7, 2) и (8, 1). Внешний WHERE оставляет только (7, 2)."
+          },
           {
             "title": "Вложенная таблица с количеством заказов",
             "lang": "PostgreSQL",
             "code": "WITH orders(user_id) AS (VALUES (7),(7),(8)),\nusers(id, name) AS (VALUES (7,'Анна'),(8,'Олег'))\nSELECT u.name, t.n\nFROM (SELECT user_id, COUNT(*) AS n\n      FROM orders GROUP BY user_id) AS t\nJOIN users u ON u.id = t.user_id\nORDER BY u.id;\n-- Анна 2, Олег 1",
             "result": "Подзапрос t возвращает (7, 2) и (8, 1). Внешний запрос по user_id подставляет имена. Получаем две строки — Анна с двумя заказами и Олег с одним."
           }
-        ]
+        ],
+        "note": "Алиас делает ссылку на столбцы понятной и переносимой. В PostgreSQL начиная с версии 16 его можно опустить для подзапроса в FROM.",
+        "rounds": {
+          "Мок SQL · 16 декабря": 10
+        }
       },
       {
         "question": "Чем CTE отличается от подзапроса? Когда что использовать и что быстрее?",
@@ -5321,7 +5457,10 @@
             "code": "EXPLAIN (ANALYZE, COSTS OFF)\nWITH t AS (SELECT i FROM generate_series(1, 5) AS g(i))\nSELECT * FROM t WHERE i > 3;\n\nEXPLAIN (ANALYZE, COSTS OFF)\nWITH t AS MATERIALIZED (\n  SELECT i FROM generate_series(1, 5) AS g(i)\n)\nSELECT * FROM t WHERE i > 3;",
             "result": "В обоих случаях фильтр оставляет 4 и 5. EXPLAIN показывает план. Во втором плане ищи CTE Scan — чтение отдельно вычисленного результата."
           }
-        ]
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 4
+        }
       },
       {
         "question": "Что такое коррелированный подзапрос и почему он бывает медленным?",
@@ -5334,6 +5473,22 @@
             "result": "Для u.id = 7 подзапрос найдёт две строки, для 8 — ни одной. Условие o.user_id = u.id связывает внутренний запрос с внешним."
           }
         ]
+      },
+      {
+        "question": "Что должен вернуть скалярный подзапрос в SELECT?",
+        "answer": "Один столбец и максимум одну строку. Если строк нет, значением выражения будет NULL. Если строк больше одной или выбрано несколько столбцов, PostgreSQL выдаст ошибку.",
+        "note": "COUNT(*) без GROUP BY при отсутствии совпадений возвращает одну строку с 0. У обычного SELECT без совпадений нет строк, и скалярное выражение даст NULL. LIMIT 1 имеет смысл, если определено, какую строку выбирать.",
+        "examples": [
+          {
+            "title": "Нет заказа и нет строк для подсчёта",
+            "lang": "PostgreSQL",
+            "code": "WITH orders(id, amount) AS (VALUES (101,700),(102,300))\nSELECT (SELECT amount FROM orders WHERE id=101) AS one_row,\n       (SELECT amount FROM orders WHERE id=999) AS no_rows,\n       (SELECT COUNT(*) FROM orders WHERE id=999) AS counted;\n-- SELECT (SELECT id FROM orders) в этом же WITH вызвал бы ошибку.",
+            "result": "Получим одну строку (700, NULL, 0). У запроса без фильтра два ID, и выбрать одно значение автоматически нельзя."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 18
+        }
       }
     ],
     "mockTitle": "Подзапрос в FROM, корреляция и материализация CTE",
@@ -5361,7 +5516,8 @@
       "ROW_NUMBER без ORDER BY",
       "нумерация",
       "ROW_NUMBER vs RANK vs DENSE_RANK",
-      "ранги"
+      "ранги",
+      "LAG предыдущий заказ"
     ],
     "context": "Нужно отметить первый заказ каждого клиента. При этом хочется сохранить остальные строки для отчёта.",
     "summary": [
@@ -5481,9 +5637,25 @@
             "result": "Для 55, 55 и 44 столбец rn даёт 1, 2, 3. Обычный ранг даёт 1, 1, 3, плотный ранг — 1, 1, 2."
           }
         ]
+      },
+      {
+        "question": "Как сравнить выручку заказа с предыдущим заказом того же пользователя?",
+        "answer": "В order_totals должна быть одна строка на заказ. Через LAG(order_revenue) с PARTITION BY user_id и ORDER BY order_date, order_id получаю выручку предыдущего заказа. Чтобы показать изменение в деньгах, вычитаю её из текущей суммы во внешнем SELECT.",
+        "note": "Уточнить, нужны ли два значения рядом или разница, полезно. Для первого заказа предыдущее значение и разница будут NULL. Если есть только дата, order_id устраняет ничьи, но для фактической хронологии внутри дня лучше использовать время заказа.",
+        "examples": [
+          {
+            "title": "Текущая сумма, предыдущая и разница",
+            "lang": "PostgreSQL",
+            "code": "WITH order_totals(user_id,order_id,order_date,order_revenue) AS (\n  VALUES (7,101,DATE '2026-12-01',600),\n         (7,102,DATE '2026-12-01',900),\n         (8,103,DATE '2026-12-02',700)\n), compared AS (\n  SELECT *, LAG(order_revenue) OVER (\n    PARTITION BY user_id ORDER BY order_date, order_id\n  ) AS prev_rev\n  FROM order_totals\n)\nSELECT user_id, order_id, order_revenue, prev_rev,\n       order_revenue - prev_rev AS delta\nFROM compared ORDER BY user_id, order_date, order_id;",
+            "result": "У клиента 7 для заказа 102 получим 900, 600 и +300. Для заказов 101 и 103 предыдущего заказа у соответствующего клиента нет."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 19
+        }
       }
     ],
-    "mockTitle": "ROW_NUMBER без сортировки и сравнение рангов",
+    "mockTitle": "LAG, ROW_NUMBER и сравнение рангов",
     "examples": [
       {
         "title": "Нумерация начинается заново для каждого клиента",
@@ -5508,7 +5680,9 @@
       "SQL мидл",
       "FIRST_VALUE",
       "LAST_VALUE",
-      "UNBOUNDED FOLLOWING"
+      "UNBOUNDED FOLLOWING",
+      "FIRST_VALUE и LAST_VALUE",
+      "ROWS и RANGE"
     ],
     "context": "Выручка за три дня — 100, 40 и 60 ₽. Нужна отдельная строка на день с суммой с начала периода.",
     "summary": [
@@ -5592,12 +5766,17 @@
       {
         "section": "Мок SQL",
         "title": "Тренировка SQL · вопросы для собеседования"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · ROWS и RANGE",
+        "url": "https://www.postgresql.org/docs/current/sql-expressions.html"
       }
     ],
     "followups": [
       {
-        "question": "Почему LAST_VALUE часто возвращает текущее значение?",
-        "answer": "FIRST_VALUE и LAST_VALUE берут первое и последнее значения внутри кадра. С ORDER BY стандартный кадр PostgreSQL заканчивается последней строкой, равной текущей по ключу сортировки. Чтобы увидеть последнее значение всей группы, явно продлеваю кадр до UNBOUNDED FOLLOWING.",
+        "question": "Как работают FIRST_VALUE и LAST_VALUE? Как получить последнее значение всей группы?",
+        "answer": "Обе функции берут значение на границе текущего оконного кадра. При ORDER BY кадр по умолчанию идёт от начала раздела до последней строки с тем же ключом сортировки, поэтому при уникальном ключе LAST_VALUE вернёт текущее значение. Для последнего значения всего раздела задам полный кадр от UNBOUNDED PRECEDING до UNBOUNDED FOLLOWING.",
         "examples": [
           {
             "title": "Где заканчивается оконный кадр",
@@ -5605,10 +5784,30 @@
             "code": "WITH t(id, amount) AS (VALUES (1,100),(2,40),(3,60))\nSELECT id, FIRST_VALUE(amount) OVER w AS first_amount,\n LAST_VALUE(amount) OVER (ORDER BY id) AS default_last,\n LAST_VALUE(amount) OVER w AS final_amount\nFROM t WINDOW w AS (ORDER BY id ROWS BETWEEN\n UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)\nORDER BY id;\n-- Вторая строка (2,100,40,60).",
             "result": "Во второй строке начало кадра даёт 100. Последнее значение по умолчанию равно 40, а при расширении до конца раздела — 60."
           }
-        ]
+        ],
+        "note": "Сначала задай однозначный порядок. Например, ORDER BY order_date, order_id. Затем укажи ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING. CURRENT ROW в режиме RANGE учитывает и строки с равным ключом сортировки.",
+        "rounds": {
+          "Мок SQL · 16 декабря": 1
+        }
+      },
+      {
+        "question": "Чем ROWS отличается от RANGE при одинаковых значениях ORDER BY?",
+        "answer": "ROWS задаёт границы по позициям строк. Для RANGE граница CURRENT ROW включает все строки с теми же значениями ключей сортировки. Поэтому накопительный итог по дате при RANGE одинаков у всех заказов этого дня, а при ROWS меняется с каждой строкой.",
+        "note": "В примере добавляем id только для ROWS, чтобы зафиксировать порядок внутри дня. Если добавить уникальный id в окно RANGE, одинаковых ключей уже не будет. При одном ORDER BY day порядок обработки равных строк для ROWS не гарантирован.",
+        "examples": [
+          {
+            "title": "Два заказа одного дня и один следующего",
+            "lang": "PostgreSQL",
+            "code": "WITH t(id, day, amount) AS (\n  VALUES (1,1,10), (2,1,20), (3,2,5)\n)\nSELECT id, day, amount,\n  SUM(amount) OVER (ORDER BY day, id\n    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS by_row,\n  SUM(amount) OVER (ORDER BY day\n    RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS by_day\nFROM t ORDER BY day, id;",
+            "result": "Для ROWS получим 10, 30, 35. Для RANGE получим 30, 30, 35. Уже на первой строке в кадр RANGE входят обе продажи дня 1."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 14
+        }
       }
     ],
-    "mockTitle": "FIRST_VALUE и LAST_VALUE — границы кадра"
+    "mockTitle": "ROWS, RANGE и границы FIRST_VALUE и LAST_VALUE"
   },
   {
     "id": "sql-query-plans",
@@ -5619,7 +5818,9 @@
       "EXPLAIN",
       "ANALYZE",
       "buffers",
-      "план запроса"
+      "план запроса",
+      "мок SQL",
+      "MATERIALIZED CTE и инлайнинг"
     ],
     "context": "Запрос ищет один заказ. Нужно понять, как PostgreSQL читает таблицу и сколько работы делает.",
     "summary": [
@@ -5694,8 +5895,41 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/using-explain.html"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "Тренировка SQL · мидл"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · MATERIALIZED CTE и инлайнинг",
+        "url": "https://www.postgresql.org/docs/current/queries-with.html"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL 17 · Улучшения планировщика",
+        "url": "https://www.postgresql.org/docs/17/release-17.html"
       }
-    ]
+    ],
+    "followups": [
+      {
+        "question": "Когда в PostgreSQL стоит явно указать AS MATERIALIZED для CTE?",
+        "answer": "Когда хочу отдельно вычислить промежуточный результат и план показывает, что встраивание ведёт к повторению дорогой работы или неудачному порядку соединений. При нескольких обращениях PostgreSQL и так часто материализует CTE. Сравню оба плана через EXPLAIN (ANALYZE, BUFFERS), потому что барьер может помешать ранней фильтрации.",
+        "note": "MATERIALIZED не запускает ANALYZE для результата и не гарантирует ускорения. В PostgreSQL 17 и новее внешнему планировщику могут передаваться оценки статистики столбцов. Это отличается от сбора фактической статистики по промежуточным строкам.",
+        "examples": [
+          {
+            "title": "Когда принудительная материализация добавляет работу",
+            "lang": "PostgreSQL",
+            "code": "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)\nWITH t AS MATERIALIZED (\n  SELECT i, md5(i::text) AS digest FROM generate_series(1,1000) g(i)\n)\nSELECT digest FROM t WHERE i=7;\n\nEXPLAIN (ANALYZE, BUFFERS, COSTS OFF)\nWITH t AS NOT MATERIALIZED (\n  SELECT i, md5(i::text) AS digest FROM generate_series(1,1000) g(i)\n)\nSELECT digest FROM t WHERE i=7;",
+            "result": "Оба запроса выбирают одну строку. В первом плане CTE Scan отфильтровывает 999 строк из готового результата. При встраивании фильтр можно применить до вычисления md5. На маленьком наборе важнее форма плана, чем разница во времени."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 17
+        }
+      }
+    ],
+    "mockTitle": "MATERIALIZED и выбор плана CTE"
   },
   {
     "id": "sql-dates-strings",
@@ -5985,7 +6219,9 @@
       "блокировки",
       "COMMIT",
       "ROLLBACK",
-      "FOR UPDATE"
+      "FOR UPDATE",
+      "мок SQL",
+      "изменяющий CTE INSERT UPDATE DELETE RETURNING"
     ],
     "context": "У товара осталось 5 единиц. Магазин начал списание, но заказ пришлось отменить.",
     "summary": [
@@ -6060,8 +6296,36 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/explicit-locking.html"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "Тренировка SQL · мидл"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · изменяющий CTE INSERT UPDATE DELETE RETURNING",
+        "url": "https://www.postgresql.org/docs/current/queries-with.html"
       }
-    ]
+    ],
+    "followups": [
+      {
+        "question": "Можно ли выполнить INSERT, UPDATE или DELETE внутри CTE?",
+        "answer": "Да, PostgreSQL поддерживает изменяющие CTE в WITH верхнего уровня. Через RETURNING можно передать изменённые строки следующей части запроса. Без RETURNING изменение выполнится, но прочитать результат как таблицу не получится.",
+        "note": "Изменяющий CTE выполняется один раз до конца. Другие части той же команды используют общий снимок данных. Чтобы получить новые значения, обращайся к RETURNING.",
+        "examples": [
+          {
+            "title": "Обновляем остаток и сразу получаем новый баланс",
+            "lang": "PostgreSQL",
+            "code": "BEGIN;\nCREATE TEMP TABLE mock_stock(id int PRIMARY KEY, stock int);\nINSERT INTO mock_stock VALUES (42,5);\nWITH changed AS (\n  UPDATE pg_temp.mock_stock SET stock = stock - 2\n  WHERE id = 42 AND stock >= 2\n  RETURNING id, stock\n)\nSELECT * FROM changed;\nROLLBACK;",
+            "result": "UPDATE вернёт (42, 3) через RETURNING. Если остатка недостаточно, changed будет пустым. Опыт полностью отменяется в конце."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 12
+        }
+      }
+    ],
+    "mockTitle": "Изменения данных в CTE и RETURNING"
   },
   {
     "id": "sql-functions-triggers",
@@ -6447,7 +6711,10 @@
       "выручка",
       "гранулярность",
       "дубли",
-      "LEFT JOIN"
+      "LEFT JOIN",
+      "мок SQL",
+      "выручка по пользователям",
+      "средний чек"
     ],
     "context": "Финансам нужна чистая выручка по заказам. Один заказ может иметь несколько частичных возвратов.",
     "summary": [
@@ -6522,6 +6789,15 @@
         "section": "SQLka · SQL с нуля",
         "title": "Документация PostgreSQL",
         "url": "https://www.postgresql.org/docs/current/queries-table-expressions.html"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "Тренировка SQL · мидл"
+      },
+      {
+        "section": "Мок SQL",
+        "title": "PostgreSQL · средний чек",
+        "url": "https://www.postgresql.org/docs/current/functions-aggregate.html"
       }
     ],
     "examples": [
@@ -6531,7 +6807,48 @@
         "code": "WITH orders(order_id, amount) AS (VALUES (101, 1000)),\nrefunds(order_id, amount) AS (VALUES (101, 100), (101, 200))\nSELECT o.order_id, o.amount AS sale, r.amount AS refund\nFROM orders o JOIN refunds r USING (order_id)\nORDER BY r.amount;",
         "result": "В обеих строках будет продажа на 1 000 ₽. Возвраты составят 100 и 200 ₽. Если сложить sale после такого JOIN, получится ошибочная сумма 2 000 ₽."
       }
-    ]
+    ],
+    "followups": [
+      {
+        "question": "Как через CTE посчитать выручку каждого пользователя с заказами?",
+        "answer": "Сначала определяю, что означает одна строка. Если это позиция заказа, умножаю количество на цену в момент покупки и в CTE складываю суммы с GROUP BY user_id. Получается одна строка на каждого покупателя с заказами.",
+        "note": "Если user_id уже есть в orders_data, достаточно одной таблицы. Если он в orders, а цены в order_items, сначала соединяю их по order_id. Таблица users нужна для атрибутов клиента или для вывода пользователей без заказов.",
+        "examples": [
+          {
+            "title": "Позиции уже содержат user_id",
+            "lang": "PostgreSQL",
+            "code": "WITH orders_data(user_id, order_id, quantity, price_at_purchase) AS (\n  VALUES (7, 101, 2, 300), (7, 101, 1, 400),\n         (7, 102, 1, 200), (8, 103, 1, 500)\n), amount AS (\n  SELECT user_id, SUM(quantity * price_at_purchase) AS revenue\n  FROM orders_data\n  GROUP BY user_id\n)\nSELECT user_id, revenue FROM amount ORDER BY user_id;",
+            "result": "У клиента 7 выручка 2 × 300 + 400 + 200 = 1 200 ₽. У клиента 8 — 500 ₽. Без GROUP BY user_id запрос с user_id и SUM в таком виде завершится ошибкой."
+          },
+          {
+            "title": "Заказы, позиции и имена в разных таблицах",
+            "lang": "PostgreSQL",
+            "code": "WITH users(id, name) AS (VALUES (7,'Анна'), (8,'Иван'), (9,'Олег')),\norders(order_id, user_id) AS (VALUES (101,7),(102,7),(103,8)),\norder_items(order_id, quantity, price_at_purchase) AS (\n  VALUES (101,2,300),(101,1,400),(102,1,200),(103,1,500)\n), amount AS (\n  SELECT o.user_id, SUM(i.quantity * i.price_at_purchase) AS revenue\n  FROM orders o JOIN order_items i USING (order_id)\n  GROUP BY o.user_id\n)\nSELECT u.name, a.revenue\nFROM users u JOIN amount a ON a.user_id = u.id\nORDER BY u.id;",
+            "result": "Анна — 1 200 ₽, Иван — 500 ₽. У Олега нет заказов. Для отчёта по всем пользователям подойдут LEFT JOIN и COALESCE(a.revenue, 0)."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 3
+        }
+      },
+      {
+        "question": "Как посчитать средний чек пользователя, если в заказе несколько позиций?",
+        "answer": "Сначала считаю сумму каждого заказа через SUM(quantity * price_at_purchase) с группировкой по user_id и order_id. Затем группирую готовые заказы по user_id и беру AVG(order_total). Тогда каждый заказ участвует в среднем один раз.",
+        "note": "Для тех же данных можно разделить SUM(quantity * price_at_purchase)::numeric на COUNT(DISTINCT order_id) внутри группы пользователя. COUNT(*) на исходных данных считает позиции. Сначала уточни, считать ли отмены и возвраты.",
+        "examples": [
+          {
+            "title": "Три позиции, но только два заказа",
+            "lang": "PostgreSQL",
+            "code": "WITH orders_data(user_id, order_id, quantity, price_at_purchase) AS (\n  VALUES (7, 101, 2, 300), (7, 101, 1, 400),\n         (7, 102, 1, 200), (8, 103, 1, 500)\n), order_totals AS (\n  SELECT user_id, order_id,\n         SUM(quantity * price_at_purchase) AS order_total\n  FROM orders_data\n  GROUP BY user_id, order_id\n)\nSELECT user_id, ROUND(AVG(order_total), 2) AS avg_check\nFROM order_totals\nGROUP BY user_id ORDER BY user_id;",
+            "result": "У клиента 7 заказ № 101 стоит 1 000 ₽, заказ № 102 — 200 ₽. Средний чек равен 1 200 / 2 = 600 ₽. Деление на три позиции дало бы 400 ₽. У клиента 8 один заказ на 500 ₽."
+          }
+        ],
+        "rounds": {
+          "Мок SQL · 16 декабря": 5
+        }
+      }
+    ],
+    "mockTitle": "Выручка и средний чек по пользователям"
   },
   {
     "id": "sql-interview-top",
@@ -6677,7 +6994,8 @@
       "клики",
       "LAG",
       "30 минут",
-      "gaps and islands"
+      "gaps and islands",
+      "сессии и LAG"
     ],
     "context": "В журнале есть только время клика, пользователь и уникальный номер события. Нужно восстановить посещения сайта.",
     "summary": [
@@ -6731,14 +7049,18 @@
           "practiceExample": true,
           "result": "Для пользователя 7 паузы равны 30 и 31 минуте. Метки начала 1, 0, 1 превращаются в номера 1, 1, 2. У пользователя 8 нумерация начинается заново."
         }
-      ]
+      ],
+      "note": "LAG даёт только время предыдущего клика. Для 10:00, 10:30 и 11:01 метки начала равны 1, 0, 1. Накопительная сумма превращает их в номера сессий 1, 1, 2. Ровно 30 минут ещё относятся к той же сессии.",
+      "rounds": {
+        "Мок SQL · 16 декабря": 13
+      }
     },
     "practice": {
       "dialect": "PostgreSQL",
       "setup": "Запусти запрос целиком. Данные для примера заданы внутри запроса.",
       "example": "WITH clicks(user_id, click_id, click_time) AS (VALUES\n (7,1,TIMESTAMP '2026-12-14 10:00'),(7,2,TIMESTAMP '2026-12-14 10:30'),\n (7,3,TIMESTAMP '2026-12-14 11:01'),(8,4,TIMESTAMP '2026-12-14 10:15')\n), prev AS (\n SELECT *, LAG(click_time) OVER (\n   PARTITION BY user_id ORDER BY click_time, click_id\n ) AS prev_time FROM clicks\n), flags AS (\n SELECT *, CASE WHEN prev_time IS NULL\n    OR click_time - prev_time > INTERVAL '30 minutes'\n    THEN 1 ELSE 0 END AS starts FROM prev\n), numbered AS (\n SELECT *, SUM(starts) OVER (\n   PARTITION BY user_id ORDER BY click_time, click_id\n   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n ) AS session_id FROM flags\n)\nSELECT user_id, click_id, session_id FROM numbered\nORDER BY user_id, click_time, click_id;\n-- (7,1,1), (7,2,1), (7,3,2), (8,4,1)",
       "question": "В numbered уже есть user_id, session_id и click_time. Как получить начало, конец и число кликов только для сессий с более чем 10 кликами?",
-      "hint": "Сравни две соседние паузы с 30 минутами.",
+      "hint": "У одного пользователя несколько сессий, у разных пользователей номера сессий могут совпасть. Сгруппируй по двум полям и проверь размер группы через HAVING.",
       "answer": "SELECT user_id, session_id, MIN(click_time), MAX(click_time), COUNT(*)\nFROM numbered GROUP BY user_id, session_id HAVING COUNT(*) > 10;",
       "explanation": "Группируем по пользователю и номеру сессии, потому что номера повторяются у разных людей. С 10 кликами сессия не пройдёт, с 11 пройдёт."
     },

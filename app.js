@@ -155,6 +155,9 @@ function renderInterview(card, quiz) {
   response.className = 'interview-answer';
   section.append(element('h3', 'На собеседовании'), prompt, response);
   appendExamples(quiz ? response : section, examples, card.practice);
+  if (card.interview.note) {
+    (quiz ? response : section).append(disclosure('Что уточнить на собеседовании', card.interview.note));
+  }
   if (!quiz) {
     const cue = element('p', 'В тетрадь · вопрос зелёной, ответ синей.');
     cue.className = 'interview-notebook';
@@ -296,22 +299,39 @@ function renderSources(article, card) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json?v=examples', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=sql16', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
     card, ...item, ...(item.useInterview ? card.interview : {})
-  }))).sort((a, b) => a.n - b.n);
+  })));
+  const rounds = new Map([['Мок БД', dbQuestions]]);
+  for (const card of cards) {
+    for (const item of [card.interview, ...(card.followups ?? [])]) {
+      for (const [name, n] of Object.entries(item?.rounds ?? {})) {
+        if (!rounds.has(name)) {
+          rounds.set(name, []);
+          section.add(new Option(name, name), section.options.namedItem('sql-rounds-end'));
+        }
+        rounds.get(name).push({ card, ...item, n });
+      }
+    }
+  }
+  for (const questions of rounds.values()) questions.sort((a, b) => a.n - b.n);
+  const params = new URLSearchParams(location.search);
+  const initialRound = params.get('round');
+  if (rounds.has(initialRound)) section.value = initialRound;
 
   function render() {
     const selected = cards.find(card => card.id === topic.value);
     const quiz = document.querySelector('input[name="mode"]:checked').value === 'quiz';
-    if (section.value === 'Мок БД') {
-      const item = dbQuestions.find(q => String(q.n) === topic.value);
+    const round = rounds.get(section.value);
+    if (round) {
+      const item = round.find(q => String(q.n) === topic.value);
       results.replaceChildren();
       if (!item) return;
       const article = document.createElement('article');
-      renderFollowups(article, { followups: [item] }, quiz, 'Мок БД · ' + item.n + ' из ' + dbQuestions.length);
+      renderFollowups(article, { followups: [item] }, quiz, section.value + ' · ' + item.n + ' из ' + round.length);
       renderSources(article, item.card);
       results.append(article);
       return;
@@ -322,8 +342,9 @@ async function start() {
   function filterTopics() {
     const query = search.value.trim().toLocaleLowerCase('ru');
     const previous = topic.value;
-    const dbMode = section.value === 'Мок БД';
-    const matches = dbMode ? dbQuestions.filter(item =>
+    const round = rounds.get(section.value);
+    const direct = round?.filter(item => item.question.toLocaleLowerCase('ru').includes(query));
+    const matches = direct?.length ? direct : round ? round.filter(item =>
       [item.question, ...item.card.terms].join(' ').toLocaleLowerCase('ru').includes(query)
     ) : cards.filter(card => {
       const questions = [...(card.followups ?? []), ...(card.dbMock ?? [])].map(item => item.question);
@@ -332,7 +353,7 @@ async function start() {
         (!section.value || card.sources.some(source => source.section === section.value));
     });
     topic.replaceChildren(...matches.map(card => {
-      if (dbMode) {
+      if (round) {
         const option = element('option', card.n + '. ' + card.question);
         option.value = String(card.n);
         return option;
@@ -341,7 +362,7 @@ async function start() {
       option.value = card.id;
       return option;
     }));
-    if (matches.some(card => (dbMode ? String(card.n) : card.id) === previous)) topic.value = previous;
+    if (matches.some(card => (round ? String(card.n) : card.id) === previous)) topic.value = previous;
     topic.disabled = matches.length === 0;
     status.textContent = matches.length ? '' : 'По этому запросу в выбранном разделе карточек нет.';
     render();
@@ -352,6 +373,11 @@ async function start() {
   topic.addEventListener('change', render);
   for (const mode of modes) mode.addEventListener('change', render);
   filterTopics();
+  const initialQuestion = params.get('q');
+  if (rounds.get(initialRound)?.some(item => String(item.n) === initialQuestion)) {
+    topic.value = initialQuestion;
+    render();
+  }
 }
 
 start().catch(() => {
