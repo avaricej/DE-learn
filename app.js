@@ -208,13 +208,10 @@ function renderCard(card, quiz, mockOnly = false) {
       solution,
     );
   } else {
-    const indexDemo = card.visual?.kind === 'order-indexes';
-    if (card.visual && !indexDemo) article.append(renderVisual(card.visual));
-
     if (card.context) {
       article.append(element('h3', 'Зачем это нужно'), element('p', card.context));
     }
-    if (indexDemo) article.append(renderVisual(card.visual));
+    if (card.visual) article.append(renderVisual(card.visual));
 
     const summary = document.createElement('ul');
     for (const line of card.summary) {
@@ -248,7 +245,7 @@ function renderCard(card, quiz, mockOnly = false) {
     const additional = card.dbMock.filter(item => !item.useInterview);
     if (additional.length) renderFollowups(article, { followups: additional }, quiz, 'Мок БД');
     const main = card.dbMock.find(item => item.useInterview);
-    if (main) article.append(disclosure('Что уточнить на собеседовании', main.note));
+    if (main) article.append(disclosure('Дополнение из «Мок БД»', main.note));
   }
   if (card.followups?.length) renderFollowups(article, card, quiz);
 
@@ -284,17 +281,21 @@ function renderFollowups(article, card, quiz, title = 'Мок SQL') {
   const review = element('section');
   review.className = 'interview';
   review.append(element('h3', title));
-  for (const { question, answer, examples, sql, note, card: source } of card.followups) {
+  for (const { question, answer, examples, sql, note, card: source, visual } of card.followups) {
     const prompt = element('p', question);
     prompt.className = 'interview-question';
     const solution = element('div');
     solution.className = 'interview-answer';
     solution.append(element('p', answer));
-    if (source?.visual?.kind === 'order-indexes') solution.append(renderVisual(source.visual));
+    if (visual || source?.visual?.kind === 'order-indexes') solution.append(renderVisual(visual ?? source.visual));
     const demos = examples ?? (sql ? [{ title: 'SQL и результат', lang: 'PostgreSQL', code: sql }] : []);
-    appendExamples(solution, demos, source?.practice ?? card.practice, quiz || title !== 'Мок БД');
+    appendExamples(solution, demos, source?.practice ?? card.practice, !title.startsWith('Мок БД'));
     if (note) solution.append(disclosure('Что уточнить на собеседовании', note));
-    if (quiz) {
+    if (!quiz && title === 'Мок БД') {
+      const extra = document.createElement('details');
+      extra.append(element('summary', question), solution);
+      review.append(extra);
+    } else if (quiz) {
       const hidden = element('details');
       hidden.append(element('summary', 'Показать ответ'), solution);
       review.append(prompt, hidden);
@@ -324,16 +325,50 @@ function renderSources(article, card) {
   article.append(references);
 }
 
+function renderDbReview(article, item, count, quiz) {
+  const { card, n, question, answer, examples, note, visual } = item;
+  const heading = element('h2', question);
+  heading.tabIndex = -1;
+  const nav = document.createElement('nav');
+  nav.className = 'db-nav';
+  nav.setAttribute('aria-label', 'Переход по вопросам тренировки');
+  function step(label, delta) {
+    const button = element('button', label);
+    button.type = 'button';
+    const next = topic.selectedIndex + delta;
+    button.disabled = !topic.options[next];
+    button.addEventListener('click', () => {
+      topic.selectedIndex = next;
+      topic.dispatchEvent(new Event('change'));
+      results.querySelector('h2').focus({ preventScroll: true });
+      results.scrollIntoView({ block: 'start' });
+    });
+    return button;
+  }
+  nav.append(step('← Назад', -1), element('span', n + ' из ' + count), step('Далее →', 1));
+  article.append(nav, heading);
+  const solution = quiz ? disclosure('Показать ответ', answer) : document.createElement('div');
+  if (!quiz) solution.append(element('p', answer));
+  solution.className = 'db-answer';
+  solution.append(renderVisual(visual ?? card.visual));
+  if (note) solution.append(disclosure('Что важно уточнить', note));
+  appendExamples(solution, examples, card.practice, false);
+  const link = element('a', 'Открыть полную карточку');
+  link.href = '?card=' + encodeURIComponent(card.id);
+  solution.append(link);
+  article.append(solution);
+}
+
 async function start() {
-  const response = await fetch('./cards.json?v=index-tree', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=db-dec17', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
-    card, ...item, ...(item.useInterview ? card.interview : {})
+    card, ...(item.useInterview ? card.interview : {}), ...item
   })));
   const rounds = new Map([['Мок БД', dbQuestions]]);
   for (const card of cards) {
-    for (const item of [card.interview, ...(card.followups ?? [])]) {
+    for (const item of [card.interview, ...(card.followups ?? []), ...(card.dbMock ?? [])]) {
       for (const [name, n] of Object.entries(item?.rounds ?? {})) {
         if (!rounds.has(name)) {
           rounds.set(name, []);
@@ -357,7 +392,16 @@ async function start() {
       results.replaceChildren();
       if (!item) return;
       const article = document.createElement('article');
-      renderFollowups(article, { followups: [item] }, quiz, section.value + ' · ' + item.n + ' из ' + round.length);
+      if (section.value.startsWith('Мок БД · ')) {
+        renderDbReview(article, item, round.length, quiz);
+        const url = new URL(location.href);
+        url.searchParams.delete('card');
+        url.searchParams.set('round', section.value);
+        url.searchParams.set('q', item.n);
+        history.replaceState(null, '', url);
+      } else {
+        renderFollowups(article, { followups: [item] }, quiz, section.value + ' · ' + item.n + ' из ' + round.length);
+      }
       renderSources(article, item.card);
       results.append(article);
       return;
@@ -395,7 +439,12 @@ async function start() {
   }
 
   search.addEventListener('input', filterTopics);
-  section.addEventListener('change', filterTopics);
+  section.addEventListener('change', () => {
+    if (!section.value.startsWith('Мок БД · ') && new URLSearchParams(location.search).get('round')?.startsWith('Мок БД · ')) {
+      history.replaceState(null, '', location.pathname);
+    }
+    filterTopics();
+  });
   topic.addEventListener('change', render);
   for (const mode of modes) mode.addEventListener('change', render);
   filterTopics();
