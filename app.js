@@ -49,7 +49,29 @@ function renderExampleTable({ caption, columns, rows }) {
   return wrapper;
 }
 
-function renderVisual({ caption, lanes }) {
+function renderIndexDemo() {
+  const root = document.querySelector('#index-demo').content.firstElementChild.cloneNode(true);
+  const buttons = root.querySelectorAll('[data-mode]');
+  const explanation = element('p');
+  explanation.className = 'ix-explanation';
+  root.append(explanation);
+  function choose(mode) {
+    const covered = mode === 'sum';
+    root.classList.toggle('ix-covered', covered);
+    root.querySelector('.ix-right .ix-root').textContent = covered ? 'Без обращения' : 'order_id = 314';
+    root.querySelector('.ix-path').textContent = covered ? 'Ответ из некластерного индекса' : 'Key Lookup по № 314';
+    explanation.textContent = covered
+      ? 'В листе по клиенту уже есть сумма. Запрос покрыт, и искать полную строку не нужно.'
+      : 'Адреса в листе по клиенту нет. SQL Server может взять из него номер 314 и по этому ключу найти адрес в полной строке заказа. Такой поиск называют Key Lookup.';
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+  for (const button of buttons) button.addEventListener('click', () => choose(button.dataset.mode));
+  choose('address');
+  return root;
+}
+
+function renderVisual({ caption, lanes, kind }) {
+  if (kind === 'order-indexes' && document.querySelector('#index-demo')) return renderIndexDemo();
   const figure = document.createElement('figure');
   figure.className = 'study-visual';
   figure.append(element('figcaption', caption));
@@ -177,6 +199,7 @@ function renderCard(card, quiz, mockOnly = false) {
 
   if (quiz) {
     const solution = disclosure('Показать ответ', card.answer);
+    if (card.visual?.kind === 'order-indexes') solution.append(renderVisual(card.visual));
     appendExamples(solution, card.examples ?? card.interview?.examples, card.practice);
     article.append(
       element('h3', 'Вопрос'),
@@ -185,11 +208,13 @@ function renderCard(card, quiz, mockOnly = false) {
       solution,
     );
   } else {
-    if (card.visual) article.append(renderVisual(card.visual));
+    const indexDemo = card.visual?.kind === 'order-indexes';
+    if (card.visual && !indexDemo) article.append(renderVisual(card.visual));
 
     if (card.context) {
       article.append(element('h3', 'Зачем это нужно'), element('p', card.context));
     }
+    if (indexDemo) article.append(renderVisual(card.visual));
 
     const summary = document.createElement('ul');
     for (const line of card.summary) {
@@ -265,6 +290,7 @@ function renderFollowups(article, card, quiz, title = 'Мок SQL') {
     const solution = element('div');
     solution.className = 'interview-answer';
     solution.append(element('p', answer));
+    if (source?.visual?.kind === 'order-indexes') solution.append(renderVisual(source.visual));
     const demos = examples ?? (sql ? [{ title: 'SQL и результат', lang: 'PostgreSQL', code: sql }] : []);
     appendExamples(solution, demos, source?.practice ?? card.practice, quiz || title !== 'Мок БД');
     if (note) solution.append(disclosure('Что уточнить на собеседовании', note));
@@ -299,7 +325,7 @@ function renderSources(article, card) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json?v=sql16', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=index-tree', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
@@ -373,6 +399,11 @@ async function start() {
   topic.addEventListener('change', render);
   for (const mode of modes) mode.addEventListener('change', render);
   filterTopics();
+  const initialCard = params.get('card');
+  if (!section.value && cards.some(card => card.id === initialCard)) {
+    topic.value = initialCard;
+    render();
+  }
   const initialQuestion = params.get('q');
   if (rounds.get(initialRound)?.some(item => String(item.n) === initialQuestion)) {
     topic.value = initialQuestion;

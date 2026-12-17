@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Справочник по инженерии данных</title>
-  <link rel="stylesheet" href="style.css?v=examples">
-  <script type="module" src="app.js?v=sql16"></script>
+  <link rel="stylesheet" href="style.css?v=index-tree">
+  <script type="module" src="app.js?v=index-tree"></script>
 </head>
 <body>
   <main>
@@ -33,5 +33,63 @@
     <p id="status" role="status"></p>
     <div id="cards"></div>
   </main>
+  <template id="index-demo">
+    <div id="order-indexes" class="ix-figure">
+      <h3>Заказ № 314 · SQL Server</h3>
+      <div class="ix-controls" role="group" aria-label="Какие поля вернуть">
+        <button type="button" aria-pressed="false" data-mode="sum">Только сумма</button>
+        <button type="button" aria-pressed="true" data-mode="address">Сумма и адрес</button>
+      </div>
+      <div class="ix-query"><code>SELECT <b>amount</b><b class="ix-extra">, address</b> FROM #orders WHERE customer_id = 42</code></div>
+      <div class="ix-trees">
+        <section class="ix-tree ix-left">
+          <h3>Некластерный</h3>
+          <div class="ix-sub">Лист · ключ, сумма и ссылка</div>
+          <div class="ix-root">customer_id = 42</div>
+          <div class="ix-branches" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="ix-ranges"><span>&lt; 40</span><strong>40–49</strong><span>≥ 50</span></div>
+          <div class="ix-leaf">
+            <table aria-label="Фрагмент листа по клиенту с включённой суммой">
+              <thead><tr><th>Клиент</th><th>Сумма</th><th>Ссылка</th></tr></thead>
+              <tbody>
+                <tr><td>41</td><td>700</td><td>315</td></tr>
+                <tr class="ix-selected"><td>42</td><td class="ix-out">1 500</td><td class="ix-ref">314</td></tr>
+                <tr><td>43</td><td>900</td><td>313</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <div class="ix-bridge" aria-hidden="true">
+          <svg class="ix-across" width="100%" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="8%" y1="10" x2="88%" y2="10" stroke-dasharray="4 4"/>
+            <svg x="88%" overflow="visible"><path d="M-6 4 L0 10 L-6 16"/></svg>
+          </svg>
+          <span class="ix-down">↓ &nbsp; order_id = 314 &nbsp; · &nbsp; Key Lookup</span>
+        </div>
+        <section class="ix-tree ix-right">
+          <h3>Кластерный</h3>
+          <div class="ix-sub">Лист · полная строка таблицы</div>
+          <div class="ix-root">order_id = 314</div>
+          <div class="ix-branches" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="ix-ranges"><span>&lt; 300</span><strong>300–399</strong><span>≥ 400</span></div>
+          <div class="ix-leaf">
+            <table aria-label="Фрагмент строк таблицы в порядке номера заказа">
+              <thead><tr><th>Заказ</th><th>Клиент</th><th>Сумма</th><th>Адрес</th></tr></thead>
+              <tbody>
+                <tr><td>313</td><td>43</td><td>900</td><td>Казань</td></tr>
+                <tr class="ix-selected"><td class="ix-ref">314</td><td>42</td><td>1 500</td><td class="ix-out">Самара</td></tr>
+                <tr><td>315</td><td>41</td><td>700</td><td>Москва</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="ix-answer" aria-live="polite">
+        <span class="ix-path">Key Lookup по № 314</span>
+        <strong>1 500 ₽<span class="ix-extra"> · Самара</span></strong>
+      </div>
+      <div class="ix-caption">Три строки для примера · Сумма из <code>INCLUDE (amount)</code> · Ссылка по <code>order_id</code></div>
+    </div>
+  </template>
 </body>
 </html>
