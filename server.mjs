@@ -6,6 +6,10 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
   ['/cards.json', ['cards.json', 'application/json']],
+  ['/business/', ['business/index.html', 'text/html']],
+  ['/business/index.html', ['business/index.html', 'text/html']],
+  ['/business/style.css', ['business/style.css', 'text/css']],
+  ['/business/app.js', ['business/app.js', 'text/javascript']],
 ]);
 const host = '127.0.0.1';
 const port = Number(process.env.DE_LEARN_PORT ?? 8765);
