@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <title>Сегодня · DE-learn</title>
-  <link rel="stylesheet" href="style.css?v=1">
-  <script type="module" src="app.mjs?v=1"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script type="module" src="app.mjs?v=2"></script>
 </head>
 <body>
   <main>
@@ -26,16 +26,31 @@
         <div class="flex"><h1>Сегодня</h1><time id="date"></time></div>
         <div class="flex stats"><span id="progress"></span><span id="grade"></span></div>
         <div id="track" role="progressbar" aria-label="Выполнено заданий" aria-valuemin="0" aria-valuemax="5"></div>
+        <button class="switch" id="switch" hidden></button>
       </section>
       <p id="warning" role="alert" hidden></p>
       <section id="stage" class="paper" aria-label="Текущее задание"></section>
       <p id="persistence" role="status"></p>
       <section id="tools" aria-label="Дополнительно">
+        <details id="topics"><summary>КУРС · все темы</summary>
+          <div id="catalog"></div>
+          <button id="refresh">Обновить темы</button>
+          <p id="sync" role="status"></p>
+        </details>
+        <details id="ask"><summary>Помощь и новая тема в «КУРС»</summary>
+          <p>Скопируй сообщение и вставь в чат «КУРС» в Codex. Страница сама ничего не отправляет.</p>
+          <div id="intent" class="backup"><button id="helpHere">Это задание</button><button id="nextTopic">Следующая тема</button></div>
+          <textarea readonly id="prompt" rows="5" aria-label="Вопрос для чата"></textarea>
+          <button id="copy">Скопировать сообщение</button>
+          <p id="copied" role="status"></p>
+        </details>
         <details id="desk"><summary>Практика на ПК</summary><div id="pcTask"></div></details>
         <details id="history"><summary>Мой прогресс</summary><div id="historyBody"></div></details>
         <details id="support"><summary>Как это работает</summary>
-          <p>На экране одно задание. Сначала два вопроса на повторение, затем короткий разбор, сборка решения и проверка на другом примере. Можно закрыть страницу в любой момент и продолжить в этом браузере.</p>
-          <p>После ошибки или подсказки вопрос попадает в очередь на завтра. После самостоятельного ответа интервал до постановки в очередь растёт от 1 до 3, 7, 14 и 30 дней. За занятие увидишь только два повтора. Пропущенные дни отрабатывать не нужно.</p>
+          <p>Начни с темы из «КУРС», если она появилась сверху. Прочитай пример, ответь на вопрос и сверь решение. Дальше идут пять заданий на день. Два повтора, короткий разбор, сборка решения и задача.</p>
+          <p>Карточки загружаются из открытого справочника при входе и по кнопке «Обновить темы». В первую очередь показываем новые темы, по одной за день. Другую можно открыть в «КУРС · все темы». Начатое занятие сохранится.</p>
+          <p>Если в карточке нет вариантов, можно сравнить свой ответ с образцом. Самооценка влияет только на повторение. Повторная попытка по этой карточке в тот же день баллы не меняет.</p>
+          <p>После ошибки или подсказки вопрос попадает в очередь на завтра. После самостоятельного ответа интервал до постановки в очередь растёт от 1 до 3, 7, 14 и 30 дней. Пропущенные дни отрабатывать не нужно.</p>
           <p>Оценка за день учитывает первые ответы. Верно без подсказки — 10 баллов, с подсказкой — 5, ошибка — 0. Берём среднее по отвеченным вопросам за сегодня. Пауза и работа на ПК на баллы не влияют.</p>
           <p>Сайт проверяет варианты, числа и порядок фрагментов. Код на странице не запускается. Ответы и подсказки подготовлены заранее. После завершения маршрута знакомые темы возвращаются для практики.</p>
           <p>Для продолжения с другого устройства сохрани зашифрованный файл, перенеси его и открой здесь. При загрузке сохранение из файла заменит прогресс в этом браузере.</p>

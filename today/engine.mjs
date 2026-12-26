@@ -60,14 +60,20 @@ export function record(state,tasks,date,value) {
   const correct = isRight(q,value)
   const mark = correct ? (run.hint?1:2) : 0
   run.answers.push({value, mark, date, hint:run.hint})
-  const stats=state.log[date] ??= {solo:0,help:0,miss:0,items:[]}
-  stats[['miss','help','solo'][mark]]++
-  stats.items.push({id:q.id,mark})
-  const level=mark===2 ? Math.min(5,(state.due[q.id]?.level||0)+1) : 0
-  const delay=[1,1,3,7,14,30][level]
-  state.due[q.id]={level,date:plus(date,delay)}
+  logMark(state,date,{id:q.id,mark})
+  state.due[q.id]=nextReview(date,mark,state.due[q.id])
   run.draft=null
   return true
+}
+export function logMark(state,date,item) {
+  const stats=state.log[date] ??= {solo:0,help:0,miss:0,items:[]}
+  stats[['miss','help','solo'][item.mark]]++
+  stats.items.push(item)
+}
+export function nextReview(date,mark,previous) {
+  const level=mark===2 ? Math.min(5,(previous?.level||0)+1) : 0
+  const delay=[1,1,3,7,14,30][level]
+  return {level,date:plus(date,delay)}
 }
 export function proceed(state,date) {
   const run=state.current

@@ -4793,6 +4793,1528 @@
     }
   },
   {
+    "id": "denormalization",
+    "title": "Денормализация — копия поля для отчёта",
+    "terms": [
+      "Теория хранилищ",
+      "денормализация",
+      "нормализация",
+      "отчётная таблица",
+      "свежесть данных",
+      "полное обновление",
+      "инкрементальное обновление",
+      "ON CONFLICT",
+      "orders_report",
+      "JOIN"
+    ],
+    "context": "Экран отчёта о заказах показывает номер, дату и текущее имя клиента. В исходных таблицах заказ и имя связаны по customer_id. Команда хочет читать эти данные из одной таблицы.",
+    "summary": [
+      "Денормализация намеренно добавляет избыточные данные, чтобы упростить или ускорить чтение.",
+      "Пайплайн заранее соединяет orders и customers по customer_id и записывает имя в каждую строку заказа в orders_report. Запросу к отчёту достаточно прочитать эту таблицу.",
+      "Для отчётных копий нужно задать правило обновления. Между запусками пайплайна имя в отчёте может отставать от customers."
+    ],
+    "takeaway": "JOIN выполняет пайплайн при обновлении. Отчёт читает готовые строки и показывает имя на момент последнего обновления.",
+    "example": "У клиента № 7 два заказа, № 101 и № 102. В customers имя «Анна Петрова» записано один раз. В orders_report оно есть в обеих строках, поэтому для заказа № 102 отчёт читает имя прямо из его строки.",
+    "tables": [
+      {
+        "caption": "До · orders, строка на заказ, ключ order_id",
+        "columns": [
+          "order_id",
+          "order_date",
+          "customer_id"
+        ],
+        "rows": [
+          [
+            101,
+            "3 декабря",
+            7
+          ],
+          [
+            102,
+            "4 декабря",
+            7
+          ]
+        ]
+      },
+      {
+        "caption": "До · customers, строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "customer_name"
+        ],
+        "rows": [
+          [
+            7,
+            "Анна Петрова"
+          ]
+        ]
+      },
+      {
+        "caption": "После · orders_report, строка на заказ, ключ order_id",
+        "columns": [
+          "order_id",
+          "order_date",
+          "customer_id",
+          "customer_name"
+        ],
+        "rows": [
+          [
+            101,
+            "3 декабря",
+            7,
+            "Анна Петрова"
+          ],
+          [
+            102,
+            "4 декабря",
+            7,
+            "Анна Петрова"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Где выполняется JOIN",
+      "lanes": [
+        {
+          "label": "При обновлении отчёта",
+          "steps": [
+            {
+              "title": "orders + customers",
+              "value": "Заказы 101 и 102 · клиент № 7",
+              "kind": "data"
+            },
+            {
+              "title": "Пайплайн",
+              "value": "JOIN по customer_id",
+              "kind": "action"
+            },
+            {
+              "title": "orders_report",
+              "value": "Имя Анна Петрова в обеих строках",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что происходит после смены фамилии",
+        "text": "В 09:00 пайплайн записал «Анна Петрова» в строки заказов № 101 и № 102 в orders_report. В 10:00 в customers фамилию сменили на Соколова. До следующего обновления отчёт для обоих заказов покажет Петрову. При следующем успешном обновлении пайплайн должен записать новое имя в обе строки клиента № 7."
+      },
+      {
+        "title": "Полная пересборка",
+        "text": "Если витрину можно быстро пересчитать целиком, удобна полная пересборка. В учебном примере: BEGIN → TRUNCATE таблицы витрины → INSERT … SELECT из источников → COMMIT. Если транзакция откатится, прежние строки сохранятся. Пока держится блокировка TRUNCATE, чтение таблицы ждёт."
+      },
+      {
+        "title": "Инкрементальное обновление",
+        "text": "Если между запусками меняется малая часть большой витрины и известны затронутые заказы, фильтруем SELECT по их order_id. Например, из миллиона заказов пересчитываем только 20 с известными номерами. Изменение в customers тоже может затронуть несколько уже загруженных заказов одного клиента. В SQL-примере ON CONFLICT по ключу order_id обновит заказы № 101 и № 102 и вставит № 103."
+      },
+      {
+        "title": "Что даст запрос без фильтра",
+        "text": "Без фильтра запрос прочитает все подходящие строки из источников. Обычный ON CONFLICT DO UPDATE перезапишет каждую совпавшую строку витрины даже при тех же значениях. Для заказов, исчезнувших из источника, при таком обновлении нужна отдельная операция удаления."
+      }
+    ],
+    "question": "В 09:00 пайплайн записал имя «Анна Петрова» в orders_report. В 10:00 в customers фамилию сменили на Соколова. Какую фамилию покажет отчёт для заказа № 102 в 10:05, если пайплайн ещё не обновлял orders_report? Почему?",
+    "today": {
+      "options": [
+        "Соколова — отчёт при каждом запуске читает имя из customers.",
+        "Петрова — в orders_report осталась копия имени на 09:00.",
+        "Обе фамилии — при смене имени в orders_report добавилась вторая строка."
+      ],
+      "correct": 1
+    },
+    "hint": "Проверь, из какой таблицы отчёт читает имя и когда обновляли именно эту таблицу.",
+    "answer": "Петрова. Отчёт читает копию имени из orders_report. В этой строке пока осталось имя, записанное в 09:00.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Для отдельного упражнения вместо имени клиента возьмём город. В этом примере клиент № 7 живёт в Казани. Открой новое соединение с учебной базой. Для задания на создание выполни команды до комментария «Подготовка витрины», затем свой запрос в том же соединении. Если хочешь увидеть ещё и обновление, выполни весь пример в отдельном новом соединении. TEMP создаёт таблицы только для текущего соединения.",
+      "example": "CREATE TEMP TABLE orders (\n    order_id integer PRIMARY KEY,\n    order_date date,\n    customer_id integer\n);\nCREATE TEMP TABLE customers (\n    customer_id integer PRIMARY KEY,\n    customer_name text,\n    city text\n);\nINSERT INTO orders VALUES\n    (101, DATE '2026-12-03', 7),\n    (102, DATE '2026-12-04', 7);\nINSERT INTO customers VALUES (7, 'Анна Петрова', 'Казань');\n\nCREATE TEMP TABLE orders_report AS\nSELECT o.order_id, o.order_date, o.customer_id, c.customer_name\nFROM orders AS o\nJOIN customers AS c ON o.customer_id = c.customer_id;\n\nSELECT order_id, customer_name FROM orders_report ORDER BY order_id;\n-- Ожидается: 101 | Анна Петрова; 102 | Анна Петрова.\n\n-- Подготовка витрины и изменения в источниках.\nALTER TABLE orders_report ADD PRIMARY KEY (order_id);\nUPDATE customers SET customer_name = 'Анна Соколова' WHERE customer_id = 7;\nINSERT INTO orders VALUES (103, DATE '2026-12-04', 7);\n\n-- Список затронутых заказов уже известен: 101, 102 и 103.\nINSERT INTO orders_report (order_id, order_date, customer_id, customer_name)\nSELECT o.order_id, o.order_date, o.customer_id, c.customer_name\nFROM orders AS o\nJOIN customers AS c ON o.customer_id = c.customer_id\nWHERE o.order_id IN (101, 102, 103)\nON CONFLICT (order_id) DO UPDATE\nSET order_date = EXCLUDED.order_date,\n    customer_id = EXCLUDED.customer_id,\n    customer_name = EXCLUDED.customer_name;\n\nSELECT order_id, customer_name FROM orders_report ORDER BY order_id;\n-- Ожидается: 101 | Анна Соколова; 102 | Анна Соколова; 103 | Анна Соколова.",
+      "question": "В orders есть order_id и customer_id. В customers есть customer_id и city. Создай временную таблицу orders_city_report со столбцами order_id и city и запиши в неё один город на каждый заказ. У заказов № 101 и № 102 клиент № 7 из Казани.",
+      "hint": "Результат SELECT можно сразу записать в новую таблицу с помощью CREATE TEMP TABLE … AS. Свяжи исходные таблицы по customer_id.",
+      "answer": "CREATE TEMP TABLE orders_city_report AS\nSELECT o.order_id, c.city\nFROM orders AS o\nJOIN customers AS c ON o.customer_id = c.customer_id;\n\nSELECT order_id, city FROM orders_city_report ORDER BY order_id;\n-- Ожидается: 101 | Казань; 102 | Казань.",
+      "explanation": "Обе строки получают город Казань по общему customer_id. Теперь он сохранён в витрине и изменится только при обновлении её данных."
+    },
+    "interview": {
+      "question": "Что такое денормализация и зачем она нужна?",
+      "answer": "Денормализация — это намеренное добавление избыточных данных, чтобы упростить или ускорить чтение. Например, имя клиента можно скопировать в отчётную таблицу заказов, чтобы читать её без JOIN. Для копий нужно определить, когда и как их обновлять.",
+      "examples": [
+        {
+          "title": "Читаем копию имени без JOIN",
+          "lang": "PostgreSQL",
+          "code": "WITH orders_report(order_id, customer_name) AS (\n  VALUES (101, 'Анна Петрова'), (102, 'Анна Петрова')\n)\nSELECT customer_name FROM orders_report WHERE order_id = 102;",
+          "result": "Вернётся «Анна Петрова». Копию имени записали в каждую строку витрины заранее. Изменение фамилии в customers будет видно в витрине только после обновления копии."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "Конспект занятия «Денормализация» · учебный пример с заказами из чата"
+      },
+      {
+        "section": "Онлайн-курс",
+        "title": "Документация PostgreSQL · CREATE TABLE AS",
+        "url": "https://www.postgresql.org/docs/current/sql-createtableas.html"
+      },
+      {
+        "section": "Онлайн-курс",
+        "title": "Документация PostgreSQL · TRUNCATE",
+        "url": "https://www.postgresql.org/docs/current/sql-truncate.html"
+      },
+      {
+        "section": "Онлайн-курс",
+        "title": "Документация PostgreSQL · INSERT … ON CONFLICT",
+        "url": "https://www.postgresql.org/docs/current/sql-insert.html"
+      }
+    ]
+  },
+  {
+    "id": "star-schema",
+    "title": "Схема «Звезда» — зерно, факты и измерения",
+    "terms": [
+      "Теория хранилищ",
+      "схема звезда",
+      "звезда",
+      "star schema",
+      "зерно",
+      "таблица фактов",
+      "измерение",
+      "sales_fact",
+      "customer_dim",
+      "date_dim",
+      "month_start"
+    ],
+    "context": "Аналитик строит два отчёта на одних и тех же заказах. В одном складывает суммы по месяцам, в другом — по текущему городу клиента и месяцу оформления.",
+    "summary": [
+      "Что складываем? Суммы заказов из таблицы фактов sales_fact.",
+      "По чему группируем? Измерения — справочники для отбора и группировки. Клиенты дают текущий город, календарь — месяц оформления.",
+      "Как устроена звезда? Таблица фактов в центре. Измерения связаны с ней напрямую."
+    ],
+    "takeaway": "Зерно — что означает одна строка. Здесь одна строка sales_fact — один заказ.",
+    "example": "Два заказа клиента № 7, на 900 ₽ и 600 ₽, относятся к Самаре и декабрю 2026 года. Сумма для Самары за этот месяц — 1 500 ₽.",
+    "tables": [
+      {
+        "caption": "sales_fact · одна строка на заказ, ключ order_id",
+        "columns": [
+          "order_id",
+          "amount (₽)",
+          "customer_id",
+          "date_id"
+        ],
+        "rows": [
+          [
+            101,
+            900,
+            7,
+            20261203
+          ],
+          [
+            102,
+            600,
+            7,
+            20261204
+          ]
+        ]
+      },
+      {
+        "caption": "customer_dim · одна строка на клиента, ключ customer_id. Поле city — текущий город",
+        "columns": [
+          "customer_id",
+          "city"
+        ],
+        "rows": [
+          [
+            7,
+            "Самара"
+          ]
+        ]
+      },
+      {
+        "caption": "date_dim · одна строка на день, ключ date_id",
+        "columns": [
+          "date_id",
+          "calendar_date",
+          "month_start"
+        ],
+        "rows": [
+          [
+            20261203,
+            "2026-12-03",
+            "2026-12-01"
+          ],
+          [
+            20261204,
+            "2026-12-04",
+            "2026-12-01"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Как заказ № 102 получает город и месяц для отчёта",
+      "lanes": [
+        {
+          "label": "Город",
+          "steps": [
+            {
+              "title": "sales_fact",
+              "value": "Заказ № 102 · customer_id = 7",
+              "kind": "data"
+            },
+            {
+              "title": "customer_dim",
+              "value": "Клиент № 7 · текущий город Самара",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Месяц",
+          "steps": [
+            {
+              "title": "sales_fact",
+              "value": "Заказ № 102 · date_id = 20261204",
+              "kind": "data"
+            },
+            {
+              "title": "date_dim",
+              "value": "month_start = 2026-12-01 · декабрь 2026",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Чем подписать месяц и по чему группировать",
+        "text": "В отчёте можно показать подпись «Декабрь». Для группировки за несколько лет берём month_start или пару год и месяц. Тогда декабрь 2025 года и декабрь 2026 года образуют разные группы."
+      },
+      {
+        "title": "Что означает текущий город",
+        "text": "Если в customer_dim изменить город клиента № 7, при следующем расчёте по этой схеме оба старых заказа клиента попадут в новый город."
+      }
+    ],
+    "question": "Заказы № 101 и № 102 клиента № 7 уже лежат в sales_fact. В customer_dim его текущий город поменяли с Самары на Казань. К какому городу отнесёт эти заказы следующий расчёт отчёта?",
+    "today": {
+      "options": [
+        "Оба заказа к Самаре.",
+        "Заказ № 101 к Самаре, заказ № 102 к Казани.",
+        "Оба заказа к Казани."
+      ],
+      "correct": 2
+    },
+    "hint": "В обеих строках фактов customer_id = 7. Проверь, какой город сейчас хранится у этого клиента в измерении.",
+    "answer": "К Казани. При расчёте оба заказа связаны с той же строкой клиента № 7, а в ней теперь текущий город Казань.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Пример запускается целиком одним запросом. WITH задаёт две строки фактов, одного клиента и два дня на время запроса.",
+      "example": "WITH sales_fact (order_id, amount, customer_id, date_id) AS (\n    VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), customer_dim (customer_id, city) AS (\n    VALUES (7, 'Самара')\n), date_dim (date_id, calendar_date, month_start) AS (\n    VALUES\n        (20261203, DATE '2026-12-03', DATE '2026-12-01'),\n        (20261204, DATE '2026-12-04', DATE '2026-12-01')\n)\nSELECT c.city, d.month_start, SUM(f.amount) AS total_amount\nFROM sales_fact AS f\nJOIN customer_dim AS c ON c.customer_id = f.customer_id\nJOIN date_dim AS d ON d.date_id = f.date_id\nGROUP BY c.city, d.month_start;\n-- Ожидается: Самара | 2026-12-01 | 1500.",
+      "question": "После FROM sales_fact AS f напиши одну строку JOIN … ON …, чтобы связать заказ с текущим городом клиента из customer_dim. В обеих таблицах есть customer_id.",
+      "hint": "Возьми ключ клиента из строки заказа и найди по нему строку в измерении.",
+      "answer": "JOIN customer_dim AS c ON c.customer_id = f.customer_id",
+      "explanation": "Каждый заказ получит город по ключу клиента. Для двух заказов клиента № 7 текущее значение города будет одинаковым."
+    },
+    "interview": {
+      "question": "Что такое схема «Звезда» и какое зерно у фактов в этом примере?",
+      "answer": "В схеме «Звезда» таблица фактов в центре, и измерения связаны с ней напрямую. Здесь одна строка фактов — один заказ с его суммой. Для отчёта я беру город из справочника клиентов, а месяц — из календаря.",
+      "examples": [
+        {
+          "title": "Город и месяц для двух заказов",
+          "lang": "PostgreSQL",
+          "code": "WITH sales_fact(order_id, amount, customer_id, date_id) AS (\n  VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), customer_dim(customer_id, city) AS (\n  VALUES (7, 'Самара')\n), date_dim(date_id, month_start) AS (\n  VALUES (20261203, DATE '2026-12-01'), (20261204, DATE '2026-12-01')\n)\nSELECT c.city, d.month_start, SUM(f.amount)\nFROM sales_fact f\nJOIN customer_dim c ON c.customer_id = f.customer_id\nJOIN date_dim d ON d.date_id = f.date_id\nGROUP BY c.city, d.month_start;",
+          "result": "Две строки фактов соответствуют двум заказам. Оба напрямую связаны с клиентом и календарём, поэтому за декабрь для Самары сумма равна 900 + 600 = 1 500 ₽."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · Схема Звезда",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/shema-zvezda/"
+      }
+    ],
+    "examples": [
+      {
+        "title": "В справочнике теперь Казань",
+        "lang": "PostgreSQL",
+        "code": "WITH sales_fact(order_id, amount, customer_id, date_id) AS (\n  VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), customer_dim(customer_id, city) AS (\n  VALUES (7, 'Казань')\n), date_dim(date_id, month_start) AS (\n  VALUES (20261203, DATE '2026-12-01'), (20261204, DATE '2026-12-01')\n)\nSELECT c.city, d.month_start, SUM(f.amount)\nFROM sales_fact f\nJOIN customer_dim c ON c.customer_id = f.customer_id\nJOIN date_dim d ON d.date_id = f.date_id\nGROUP BY c.city, d.month_start;",
+        "result": "Оба заказа связаны с текущей строкой клиента № 7. Весь итог 1 500 ₽ попадёт в Казань, потому что история смены города в этом примере не хранится."
+      }
+    ]
+  },
+  {
+    "id": "snowflake-schema",
+    "title": "Схема «Снежинка» — разделение измерения",
+    "terms": [
+      "Теория хранилищ",
+      "схема снежинка",
+      "snowflake schema",
+      "схема звезда",
+      "таблица фактов",
+      "измерение",
+      "нормализация измерений",
+      "customer_dim",
+      "city_dim",
+      "city_id"
+    ],
+    "context": "Аналитик считает сумму заказов по текущему региону клиента. Зерно sales_fact — одна строка на заказ. У клиентов № 7 и № 8 один и тот же город, и в звезде данные о городе повторяются в справочнике клиентов.",
+    "summary": [
+      "В обеих схемах заказ связан с customer_dim по customer_id.",
+      "В звезде город и регион лежат прямо в customer_dim.",
+      "В снежинке выносим город и регион в city_dim, где одна строка на город. В customer_dim оставляем ссылку city_id."
+    ],
+    "takeaway": "Для региона в снежинке нужен дополнительный JOIN от customer_dim к city_dim по city_id.",
+    "example": "Заказ № 102 на 600 ₽ связан с клиентом № 7. Город № 10 этого клиента — Самара, регион — Самарская область. Заказ № 101 на 900 ₽ относится к тому же клиенту. По двум заказам сумма для Самарской области равна 1 500 ₽.",
+    "tables": [
+      {
+        "caption": "В обеих схемах · sales_fact, одна строка на заказ, ключ order_id",
+        "columns": [
+          "order_id",
+          "amount (₽)",
+          "customer_id",
+          "date_id"
+        ],
+        "rows": [
+          [
+            101,
+            900,
+            7,
+            20261203
+          ],
+          [
+            102,
+            600,
+            7,
+            20261204
+          ]
+        ]
+      },
+      {
+        "caption": "Звезда · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "city",
+          "region"
+        ],
+        "rows": [
+          [
+            7,
+            "Самара",
+            "Самарская область"
+          ],
+          [
+            8,
+            "Самара",
+            "Самарская область"
+          ]
+        ]
+      },
+      {
+        "caption": "Снежинка · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            10
+          ],
+          [
+            8,
+            10
+          ]
+        ]
+      },
+      {
+        "caption": "Снежинка · city_dim, одна строка на город, ключ city_id",
+        "columns": [
+          "city_id",
+          "city",
+          "region"
+        ],
+        "rows": [
+          [
+            10,
+            "Самара",
+            "Самарская область"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Два пути от заказа № 102 к региону",
+      "lanes": [
+        {
+          "label": "Звезда",
+          "steps": [
+            {
+              "title": "sales_fact",
+              "value": "Заказ № 102 · customer_id = 7",
+              "kind": "data"
+            },
+            {
+              "title": "customer_dim",
+              "value": "Клиент № 7 · Самара, Самарская область",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Снежинка",
+          "steps": [
+            {
+              "title": "sales_fact",
+              "value": "Заказ № 102 · customer_id = 7",
+              "kind": "data"
+            },
+            {
+              "title": "customer_dim",
+              "value": "Клиент № 7 · city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "city_dim",
+              "value": "Город № 10 · Самара, Самарская область",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Почему хранить сведения о городе отдельно",
+        "text": "В звезде Самара и Самарская область повторяются у клиентов № 7 и № 8. В снежинке обе строки клиентов ссылаются на одну строку города № 10. Если нужно исправить название региона для Самары, меняем одну строку в city_dim."
+      }
+    ],
+    "question": "В схеме «Снежинка» уже подключили customer_dim с псевдонимом c. В этой таблице у клиента № 7 записан city_id = 10. Какую строку JOIN … ON … добавишь, чтобы прочитать регион из city_dim?",
+    "today": {
+      "options": [
+        "JOIN city_dim AS g ON g.city_id = c.city_id",
+        "JOIN city_dim AS g ON g.city_id = c.customer_id",
+        "JOIN city_dim AS g ON g.customer_id = c.customer_id"
+      ],
+      "correct": 0
+    },
+    "hint": "В city_dim ключ города называется city_id. Сопоставь его с city_id в строке клиента.",
+    "answer": "JOIN city_dim AS g ON g.city_id = c.city_id",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни запрос целиком. В этом упражнении к двум заказам из Самары добавлен заказ № 103 на 400 ₽ от клиента № 9 из Тольятти. Оба города находятся в Самарской области.",
+      "example": "WITH sales_fact(order_id, amount, customer_id) AS (\n    VALUES (101, 900, 7), (102, 600, 7), (103, 400, 9)\n), customer_dim(customer_id, city_id) AS (\n    VALUES (7, 10), (8, 10), (9, 11)\n), city_dim(city_id, city, region) AS (\n    VALUES (10, 'Самара', 'Самарская область'),\n           (11, 'Тольятти', 'Самарская область')\n)\nSELECT g.region, g.city, SUM(f.amount) AS total_amount\nFROM sales_fact AS f\nJOIN customer_dim AS c ON c.customer_id = f.customer_id\nJOIN city_dim AS g ON g.city_id = c.city_id\nGROUP BY g.region, g.city\nORDER BY g.region, g.city;\n-- Самарская область | Самара   | 1500\n-- Самарская область | Тольятти | 400",
+      "question": "В отчёте уже соединены заказы sales_fact AS f, клиенты и города city_dim AS g. Сейчас сумма f.amount рассчитана по g.region. Как записать SELECT и GROUP BY, чтобы получить отдельную сумму для каждого города g.city внутри региона?",
+      "hint": "Какие два поля определяют одну строку нового отчёта?",
+      "answer": "SELECT g.region, g.city, SUM(f.amount) AS total_amount\nFROM sales_fact AS f\nJOIN customer_dim AS c ON c.customer_id = f.customer_id\nJOIN city_dim AS g ON g.city_id = c.city_id\nGROUP BY g.region, g.city;",
+      "explanation": "GROUP BY формирует отдельную группу для каждой пары «регион + город». SELECT выводит обе подписи и сумму заказов группы. В Самаре заказы на 900 и 600 ₽ дают 1 500 ₽, в Тольятти один заказ даёт 400 ₽. При группировке только по региону все три заказа дали бы одну строку на 1 900 ₽."
+    },
+    "interview": {
+      "question": "Чем «Снежинка» отличается от «Звезды»?",
+      "answer": "В обеих схемах зерно одинаковое — одна строка на заказ, а к клиенту идём по customer_id. В «Звезде» город и регион беру прямо из customer_dim. В «Снежинке» эти данные хранятся один раз на город в city_dim, поэтому для региона нужен дополнительный JOIN по city_id.",
+      "examples": [
+        {
+          "title": "За регионом идём через справочник городов",
+          "lang": "PostgreSQL",
+          "code": "WITH sales_fact(order_id, amount, customer_id, date_id) AS (\n  VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), customer_dim(customer_id, city_id) AS (\n  VALUES (7, 10), (8, 10)\n), city_dim(city_id, city, region) AS (\n  VALUES (10, 'Самара', 'Самарская область')\n)\nSELECT g.region, SUM(f.amount)\nFROM sales_fact AS f\nJOIN customer_dim AS c ON c.customer_id = f.customer_id\nJOIN city_dim AS g ON g.city_id = c.city_id\nGROUP BY g.region;",
+          "result": "Для клиента № 7 находим city_id = 10, по нему берём регион из city_dim. Оба заказа относятся к Самарской области, их сумма равна 1 500 ₽."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · Схема Снежинка",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/shema-snezhinka/"
+      }
+    ]
+  },
+  {
+    "id": "scd-type-0",
+    "title": "SCD Type 0 — сохранение первоначального значения",
+    "terms": [
+      "Теория хранилищ",
+      "SCD 0",
+      "SCD Type 0",
+      "медленно меняющиеся измерения",
+      "город регистрации",
+      "registration_city_id",
+      "customer_dim",
+      "UPDATE"
+    ],
+    "context": "В «Снежинке» заказ № 102 связан с клиентом № 7, а через него с Самарой (city_id = 10). После переезда клиента в Москву (city_id = 20) магазину по-прежнему нужно знать, где клиент впервые зарегистрировался.",
+    "summary": [
+      "Для города регистрации добавляем в customer_dim отдельное поле registration_city_id. При регистрации записываем в него первый город клиента.",
+      "К этому полю применяем SCD Type 0 — сохраняем первоначальное значение при последующих загрузках. Текущий город записываем в city_id."
+    ],
+    "takeaway": "Правило Type 0 задаём для конкретного поля. При переезде клиента меняем только его текущий город.",
+    "example": "Клиент № 7 зарегистрировался в Самаре и 10 декабря переехал в Москву. В его строке registration_city_id остаётся равным 10, а city_id меняется с 10 на 20.",
+    "tables": [
+      {
+        "caption": "До переезда · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "registration_city_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            10
+          ],
+          [
+            8,
+            10,
+            10
+          ]
+        ]
+      },
+      {
+        "caption": "После переезда · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "registration_city_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            20
+          ],
+          [
+            8,
+            10,
+            10
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Клиент № 7 до и после переезда 10 декабря",
+      "lanes": [
+        {
+          "label": "Город регистрации · registration_city_id",
+          "steps": [
+            {
+              "title": "До переезда",
+              "value": "10 · Самара",
+              "kind": "data"
+            },
+            {
+              "title": "После переезда",
+              "value": "10 · Самара",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Текущий город · city_id",
+          "steps": [
+            {
+              "title": "До переезда",
+              "value": "10 · Самара",
+              "kind": "data"
+            },
+            {
+              "title": "После переезда",
+              "value": "20 · Москва",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Как это работает в SQL",
+        "text": "WHERE customer_id = 7 выбирает строку клиента. SET city_id = 20 меняет только текущий город. В этой таблице сохранение города регистрации обеспечивает сам запрос. Если указать registration_city_id в SET, база разрешит изменить и его."
+      }
+    ],
+    "question": "Клиент зарегистрировался в Самаре, затем переехал в Москву и позже в Казань. Какой город попадёт в отчёт по месту первой регистрации, если для этого поля применяется SCD Type 0?",
+    "today": {
+      "options": [
+        "Казань",
+        "Самара",
+        "Москва"
+      ],
+      "correct": 1
+    },
+    "hint": "Вспомни, когда впервые заполнили поле registration_city_id.",
+    "answer": "Самара. В поле города регистрации хранится первоначальное значение, даже если клиент переезжал несколько раз.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример целиком в новом соединении с учебной базой. Временная таблица содержит двух клиентов. Код 10 означает Самару, 20 — Москву.",
+      "example": "CREATE TEMP TABLE customer_dim (\n    customer_id INTEGER PRIMARY KEY,\n    registration_city_id INTEGER,\n    city_id INTEGER\n);\nINSERT INTO customer_dim VALUES (7, 10, 10), (8, 10, 10);\n\nUPDATE customer_dim\nSET city_id = 20\nWHERE customer_id = 7;\n\nSELECT customer_id, registration_city_id, city_id\nFROM customer_dim\nORDER BY customer_id;\n-- 7 | 10 | 20\n-- 8 | 10 | 10",
+      "question": "В customer_dim есть customer_id, registration_city_id и city_id. Клиент № 7 переехал из Самары (10) в Москву (20). Напиши UPDATE для текущего города, соблюдая Type 0 для города регистрации.",
+      "hint": "В SET перечисли только те поля, которые должны измениться при переезде. В WHERE выбери клиента.",
+      "answer": "UPDATE customer_dim\nSET city_id = 20\nWHERE customer_id = 7;",
+      "explanation": "У клиента № 7 меняется только city_id. Его registration_city_id остаётся равным 10. Строка клиента № 8 не попадает под условие WHERE."
+    },
+    "interview": {
+      "question": "Что такое SCD Type 0 и когда его применяют?",
+      "answer": "При SCD Type 0 сохраняют первое значение поля. Например, при переезде клиента я обновляю текущий город, а в поле города регистрации сохраняю город, где клиент впервые зарегистрировался.",
+      "examples": [
+        {
+          "title": "Переезд клиента № 7",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Для клиента № 7 запрос возвращает 7 | 10 | 20. Город регистрации — Самара, текущий город — Москва. У клиента № 8 оба значения равны 10."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · SCD",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/scd/"
+      }
+    ]
+  },
+  {
+    "id": "scd-type-1",
+    "title": "SCD Type 1 — перезапись значения",
+    "terms": [
+      "Теория хранилищ",
+      "SCD 1",
+      "SCD Type 1",
+      "медленно меняющиеся измерения",
+      "исправление опечатки",
+      "city_dim",
+      "customer_dim",
+      "UPDATE"
+    ],
+    "context": "В «Снежинке» клиент № 8 связан с Самарой через city_id = 10, но из-за опечатки отчёт показывает «Самра». Как исправить название для всех клиентов этого города?",
+    "summary": [
+      "При SCD Type 1 новое значение заменяет старое в той же строке. Историю значений этого поля в таблице не храним.",
+      "Так исправляют опечатку, когда и в отчётах за прошлые месяцы нужно видеть правильное название."
+    ],
+    "takeaway": "Меняем название города в city_dim один раз. Все клиенты с city_id = 10 увидят «Самара» при следующем построении отчёта через JOIN.",
+    "example": "Клиент № 8 остался в Самаре. До исправления отчёт показывал «Самра», после — «Самара». В customer_dim у клиента по-прежнему city_id = 10.",
+    "tables": [
+      {
+        "caption": "До исправления · city_dim, одна строка на город, ключ city_id",
+        "columns": [
+          "city_id",
+          "city",
+          "region"
+        ],
+        "rows": [
+          [
+            10,
+            "Самра",
+            "Самарская область"
+          ],
+          [
+            20,
+            "Москва",
+            "Москва"
+          ]
+        ]
+      },
+      {
+        "caption": "После исправления · city_dim, одна строка на город, ключ city_id",
+        "columns": [
+          "city_id",
+          "city",
+          "region"
+        ],
+        "rows": [
+          [
+            10,
+            "Самара",
+            "Самарская область"
+          ],
+          [
+            20,
+            "Москва",
+            "Москва"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Отчёт по текущему городу клиента № 8. Проследи за значением city_id.",
+      "lanes": [
+        {
+          "label": "До исправления",
+          "steps": [
+            {
+              "title": "customer_dim",
+              "value": "Клиент № 8 · city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "city_dim",
+              "value": "city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "Город в отчёте",
+              "value": "Самра",
+              "kind": "issue"
+            }
+          ]
+        },
+        {
+          "label": "После исправления",
+          "steps": [
+            {
+              "title": "customer_dim",
+              "value": "Клиент № 8 · city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "city_dim",
+              "value": "city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "Город в отчёте",
+              "value": "Самара",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Чем переезд отличается от опечатки",
+        "text": "10 декабря клиент № 7 переехал в Москву. У него в customer_dim поменяли city_id с 10 на 20, а registration_city_id оставили равным 10. При исправлении опечатки меняется только city в city_dim. Поэтому текущим городом клиента № 7 остаётся Москва."
+      }
+    ],
+    "question": "Название города № 10 ошибочно записали как «Самра». В отчёте за ноябрь название берут через JOIN с city_dim. Что покажет повторный запуск этого отчёта после декабрьского исправления по SCD Type 1?",
+    "today": {
+      "options": [
+        "«Самара» для всех ноябрьских заказов из города № 10.",
+        "«Самра» для всех ноябрьских заказов из города № 10.",
+        "Оба названия для каждого заказа из города № 10."
+      ],
+      "correct": 0
+    },
+    "hint": "Вспомни, сколько вариантов названия осталось в строке города № 10.",
+    "answer": "«Самара». При повторном запуске JOIN берёт исправленное название из city_dim даже для ноябрьских заказов.",
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни код целиком в новом соединении с учебной базой PostgreSQL. Во временном справочнике два города. В названии первого пропущена буква.",
+      "example": "CREATE TEMP TABLE city_dim (\n    city_id INTEGER PRIMARY KEY,\n    city TEXT,\n    region TEXT\n);\nINSERT INTO city_dim VALUES\n    (10, 'Самра', 'Самарская область'),\n    (20, 'Москва', 'Москва');\n\nUPDATE city_dim\nSET city = 'Самара'\nWHERE city_id = 10;\n\nSELECT city_id, city, region\nFROM city_dim\nORDER BY city_id;\n-- 10 | Самара | Самарская область\n-- 20 | Москва | Москва",
+      "question": "В city_dim(city_id, city, region) у города № 10 записано «Самра». Напиши UPDATE, чтобы исправить название на «Самара» только у этого города.",
+      "hint": "В SET укажи поле с названием, а в WHERE выбери город по ключу.",
+      "answer": "UPDATE city_dim\nSET city = 'Самара'\nWHERE city_id = 10;",
+      "explanation": "Ключ city_id = 10 выбирает одну строку. Меняется только city. Регион, номер города и строка Москвы остаются прежними."
+    },
+    "interview": {
+      "question": "Что такое SCD Type 1 и когда его применяют?",
+      "answer": "При SCD Type 1 новое значение записывают поверх старого, когда история изменений поля не нужна. Например, я исправляю опечатку в названии города, чтобы при пересчёте отчётов за любой месяц отображалось правильное название.",
+      "examples": [
+        {
+          "title": "Исправление названия в city_dim",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Запрос вернёт Самару (10) и Москву (20). UPDATE изменил только название города № 10."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · SCD",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/scd/"
+      }
+    ]
+  },
+  {
+    "id": "scd-type-2",
+    "title": "SCD Type 2 — город клиента на дату заказа",
+    "terms": [
+      "Теория хранилищ",
+      "SCD 2",
+      "SCD Type 2",
+      "медленно меняющиеся измерения",
+      "история изменений",
+      "версии",
+      "customer_dim",
+      "valid_from",
+      "valid_to",
+      "JOIN по дате заказа",
+      "задвоение суммы"
+    ],
+    "context": "После переезда клиента № 7 в Москву 10 декабря 2026 года отчёт по текущему городу относит туда и заказ № 102 от 4 декабря на 600 ₽. Как узнать, в каком городе клиент жил в день заказа?",
+    "summary": [
+      "При SCD Type 2 каждая строка описывает клиента в течение одного периода. При переезде у прежней строки указываем конец периода и добавляем новую строку с новым городом.",
+      "Для заказа выбираем версию этого клиента, действовавшую в день покупки. По её city_id находим название в city_dim."
+    ],
+    "takeaway": "Начало периода (valid_from) включаем, конец (valid_to) исключаем. NULL в valid_to означает, что конец периода пока не задан.",
+    "example": "Предположим, что с 1 декабря мы ведём историю по дням. Клиент № 7 жил в Самаре до 9 декабря включительно, а с 10 декабря живёт в Москве. Заказы № 101 от 3 декабря (900 ₽) и № 102 от 4 декабря (600 ₽) остаются за Самарой. Итого 1 500 ₽.",
+    "tables": [
+      {
+        "caption": "Заказы не меняются · sales_fact, одна строка на заказ, ключ order_id. Дату берём из date_dim по date_id.",
+        "columns": [
+          "order_id",
+          "amount (₽)",
+          "customer_id",
+          "date_id"
+        ],
+        "rows": [
+          [
+            101,
+            900,
+            7,
+            20261203
+          ],
+          [
+            102,
+            600,
+            7,
+            20261204
+          ]
+        ]
+      },
+      {
+        "caption": "До переезда · customer_dim, только клиент № 7. Одна строка на период, ключ (customer_id, valid_from).",
+        "columns": [
+          "customer_id",
+          "city_id",
+          "valid_from",
+          "valid_to"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            "2026-12-01",
+            "NULL"
+          ]
+        ]
+      },
+      {
+        "caption": "После переезда · customer_dim, только клиент № 7. Одна строка на период, ключ (customer_id, valid_from).",
+        "columns": [
+          "customer_id",
+          "city_id",
+          "valid_from",
+          "valid_to"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            "2026-12-01",
+            "2026-12-10"
+          ],
+          [
+            7,
+            20,
+            "2026-12-10",
+            "NULL"
+          ]
+        ]
+      },
+      {
+        "caption": "Справочник не меняется · city_dim, одна строка на город, ключ city_id",
+        "columns": [
+          "city_id",
+          "city"
+        ],
+        "rows": [
+          [
+            10,
+            "Самара"
+          ],
+          [
+            20,
+            "Москва"
+          ]
+        ]
+      },
+      {
+        "caption": "До исправления JOIN · только заказ № 102. По customer_id подошли обе версии клиента. Сумма двух строк — 1 200 ₽.",
+        "columns": [
+          "order_id",
+          "calendar_date",
+          "city",
+          "amount (₽)"
+        ],
+        "rows": [
+          [
+            102,
+            "2026-12-04",
+            "Самара",
+            600
+          ],
+          [
+            102,
+            "2026-12-04",
+            "Москва",
+            600
+          ]
+        ]
+      },
+      {
+        "caption": "После исправления JOIN · тот же заказ № 102. На 4 декабря подходит одна версия. Сумма — 600 ₽.",
+        "columns": [
+          "order_id",
+          "calendar_date",
+          "city",
+          "amount (₽)"
+        ],
+        "rows": [
+          [
+            102,
+            "2026-12-04",
+            "Самара",
+            600
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Один заказ № 102 после переезда. Какой город нужен отчёту?",
+      "lanes": [
+        {
+          "label": "По текущему городу",
+          "steps": [
+            {
+              "title": "Заказ № 102",
+              "value": "4 декабря · 600 ₽",
+              "kind": "data"
+            },
+            {
+              "title": "Клиент № 7",
+              "value": "Сейчас city_id = 20",
+              "kind": "action"
+            },
+            {
+              "title": "city_dim",
+              "value": "Москва · 600 ₽",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "По городу на дату заказа",
+          "steps": [
+            {
+              "title": "Заказ № 102",
+              "value": "4 декабря · 600 ₽",
+              "kind": "data"
+            },
+            {
+              "title": "Клиент № 7",
+              "value": "4 декабря city_id = 10",
+              "kind": "action"
+            },
+            {
+              "title": "city_dim",
+              "value": "Самара · 600 ₽",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Почему у клиента две строки",
+        "text": "customer_id обозначает человека. В этом примере пару (customer_id, valid_from) используем как ключ версии и допускаем не больше одного изменения в день. У одного клиента периоды не пересекаются. Город регистрации не меняется, поэтому это поле опущено."
+      },
+      {
+        "title": "Как записать переезд 10 декабря",
+        "text": "В одной транзакции закрываем период Самары через UPDATE и открываем период Москвы через INSERT. Условие valid_to IS NULL выбирает действующую строку клиента № 7 и защищает даты уже закрытых периодов. Дата окончания старого периода совпадает с датой начала нового."
+      },
+      {
+        "title": "Что останется после ROLLBACK, если INSERT завершился ошибкой",
+        "text": "UPDATE записал 10 декабря в valid_to самарской строки, но добавить московскую строку не удалось. Обе команды выполнялись в одной транзакции, поэтому ROLLBACK отменил и успешный UPDATE. У клиента № 7 снова одна строка — Самара (city_id = 10), valid_to снова равен NULL."
+      },
+      {
+        "title": "Почему одного customer_id мало для JOIN",
+        "text": "Заказ № 102 → клиент № 7 → две строки в customer_dim. Обе получают сумму 600 ₽ из одного заказа. Из date_dim по date_id = 20261204 берём 4 декабря. Московская версия началась только 10 декабря, поэтому остаётся Самара (city_id = 10). Проверяем, что каждому заказу соответствует ровно одна версия."
+      },
+      {
+        "title": "Как проверить JOIN на двух заказах",
+        "text": "Запусти пример «Город клиента на дату каждого заказа». Убери из JOIN с customer_dim обе строки AND и сравни результаты. Без проверки периода каждый заказ повторится дважды, а сумма вырастет с 1 500 до 3 000 ₽. Для восстановления истории нужны сохранённые периоды или данные об изменениях из другого источника."
+      }
+    ],
+    "question": "Клиент № 7 сделал заказ 10 декабря 2026 года, в день переезда. Самарская версия действует до 10 декабря, не включая этот день, московская — с 10 декабря включительно. В какой город попадёт заказ в отчёте по городу на дату покупки?",
+    "today": {
+      "options": [
+        "В Самару.",
+        "Сразу в оба города.",
+        "В Москву."
+      ],
+      "correct": 2
+    },
+    "hint": "Проверь, входит ли дата заказа в период каждой строки.",
+    "answer": "В Москву. 10 декабря — первый день московской версии. Последний день самарской версии — 9 декабря.",
+    "followups": [
+      {
+        "question": "Клиент № 7 переехал из Самары (10) в Москву (20) 10 декабря 2026 года. В customer_dim(customer_id, city_id, valid_from, valid_to) одна строка (7, 10, 2026-12-01, NULL). Как записать переезд одной транзакцией и проверить обе версии до COMMIT?",
+        "answer": "У самарской строки заполняю valid_to, затем добавляю московскую строку с той же датой в valid_from и с NULL в valid_to. В этой же транзакции проверяю обе версии через SELECT. Если всё верно, выполняю COMMIT, иначе — ROLLBACK.",
+        "examples": [
+          {
+            "title": "Как записать переезд в одной транзакции",
+            "lang": "PostgreSQL",
+            "code": "-- В новом соединении с учебной базой выполни код до конца SELECT.\n-- Оставь COMMIT для отдельного шага.\nCREATE TEMP TABLE customer_dim (\n    customer_id INTEGER NOT NULL,\n    city_id INTEGER NOT NULL,\n    valid_from DATE NOT NULL,\n    valid_to DATE,\n    PRIMARY KEY (customer_id, valid_from)\n);\nINSERT INTO customer_dim (customer_id, city_id, valid_from, valid_to)\nVALUES (7, 10, DATE '2026-12-01', NULL);\n\nBEGIN;\nUPDATE customer_dim\nSET valid_to = DATE '2026-12-10'\nWHERE customer_id = 7\n  AND valid_to IS NULL;\n\nINSERT INTO customer_dim (customer_id, city_id, valid_from, valid_to)\nVALUES (7, 20, DATE '2026-12-10', NULL);\n\nSELECT customer_id, city_id, valid_from, valid_to\nFROM customer_dim\nWHERE customer_id = 7\nORDER BY valid_from;\n-- 7 | 10 | 2026-12-01 | 2026-12-10\n-- 7 | 20 | 2026-12-10 | NULL\n\n-- Если обе строки совпали с ожидаемыми, выполни отдельно:\nCOMMIT;\n-- Если есть ошибка, вместо COMMIT выполни ROLLBACK.",
+            "result": "До COMMIT запрос видит изменения своей транзакции. Проверь, что у Самары valid_to совпадает с valid_from Москвы (10 декабря) и только у Москвы valid_to равен NULL. Даже если данные загрузили 16 декабря, границей остаётся день переезда. SELECT сам по себе не останавливает выполнение скрипта."
+          }
+        ]
+      },
+      {
+        "question": "Заказ № 102 от 4 декабря принадлежит клиенту № 7. Почему при JOIN без скобок вокруг «дата < valid_to OR valid_to IS NULL» может присоединиться и строка клиента № 8?",
+        "answer": "У AND приоритет выше, чем у OR. Без скобок достаточно, чтобы valid_to был NULL, даже если номер клиента не совпал. В скобках OR объединяет только два варианта проверки конца периода. Номер клиента и начало периода проверяются в обоих случаях.",
+        "examples": [
+          {
+            "title": "Один заказ на 600 ₽ · сравни JOIN со скобками и без них",
+            "lang": "PostgreSQL",
+            "code": "-- Оставим заказ № 102 и добавим открытый период клиента № 8.\nWITH sales_fact(order_id, amount, customer_id, date_id) AS (\n    VALUES (102, 600, 7, 20261204)\n), date_dim(date_id, calendar_date) AS (\n    VALUES (20261204, DATE '2026-12-04')\n), customer_dim(customer_id, city_id, valid_from, valid_to) AS (\n    VALUES (7, 10, DATE '2026-12-01', DATE '2026-12-10'),\n           (7, 20, DATE '2026-12-10', NULL),\n           (8, 10, DATE '2026-12-01', NULL)\n)\nSELECT f.order_id, c.customer_id, c.city_id, f.amount\nFROM sales_fact AS f\nJOIN date_dim AS d ON d.date_id = f.date_id\nJOIN customer_dim AS c\n  ON f.customer_id = c.customer_id\n AND d.calendar_date >= c.valid_from\n AND (d.calendar_date < c.valid_to OR c.valid_to IS NULL)\nORDER BY c.customer_id, c.city_id;\n-- 102 | 7 | 10 | 600",
+            "result": "Со скобками подходит только самарская версия клиента № 7. Убери скобки в последней строке AND и повтори запрос. Добавятся московская версия клиента № 7 и самарская версия клиента № 8. У обеих valid_to равен NULL. Вместо 600 ₽ сумма трёх строк составит 1 800 ₽."
+          }
+        ]
+      }
+    ],
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни запрос целиком в PostgreSQL. Временные наборы данных в WITH содержат два заказа с датами, две версии клиента и два города. Физические таблицы создавать не нужно.",
+      "example": "WITH sales_fact(order_id, amount, customer_id, date_id) AS (\n    VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), date_dim(date_id, calendar_date) AS (\n    VALUES (20261203, DATE '2026-12-03'), (20261204, DATE '2026-12-04')\n), customer_dim(customer_id, city_id, valid_from, valid_to) AS (\n    VALUES (7, 10, DATE '2026-12-01', DATE '2026-12-10'),\n           (7, 20, DATE '2026-12-10', NULL)\n), city_dim(city_id, city) AS (\n    VALUES (10, 'Самара'), (20, 'Москва')\n)\nSELECT f.order_id, d.calendar_date, g.city, f.amount\nFROM sales_fact AS f\nJOIN date_dim AS d ON d.date_id = f.date_id\nJOIN customer_dim AS c\n  ON c.customer_id = f.customer_id\n AND d.calendar_date >= c.valid_from\n AND (d.calendar_date < c.valid_to OR c.valid_to IS NULL)\nJOIN city_dim AS g ON g.city_id = c.city_id\nORDER BY f.order_id;\n-- 101 | 2026-12-03 | Самара | 900\n-- 102 | 2026-12-04 | Самара | 600",
+      "question": "В JOIN уже совпал customer_id. Напиши условие для даты заказа d.calendar_date, чтобы выбрать период c.valid_from включительно, c.valid_to исключительно. У открытого периода c.valid_to равен NULL.",
+      "hint": "Сначала проверь начало периода. Для конца учти два случая — дата окончания задана или отсутствует.",
+      "answer": "d.calendar_date >= c.valid_from\nAND (d.calendar_date < c.valid_to OR c.valid_to IS NULL)",
+      "explanation": "Заказ № 102 от 4 декабря относится к Самаре. Московская версия действует с 10 декабря, поэтому 4 декабря она не подходит. Для покупки 15 декабря у Москвы нет даты окончания. Сравнение с NULL даёт UNKNOWN, а OR c.valid_to IS NULL позволяет выбрать эту строку. Скобки оставляют проверку клиента и начала периода обязательной."
+    },
+    "interview": {
+      "question": "Как SCD Type 2 сохраняет историю изменений?",
+      "answer": "При SCD Type 2 каждую версию данных хранят отдельной строкой с периодом действия. При переезде клиента я закрываю период старой строки и добавляю новую. Так для заказа можно найти город, где клиент жил на дату покупки.",
+      "examples": [
+        {
+          "title": "Город клиента на дату каждого заказа",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Оба заказа сделаны до переезда. Каждый попадает в Самару один раз, сумма двух строк — 1 500 ₽."
+        },
+        {
+          "title": "Те же заказы по текущему городу клиента",
+          "lang": "PostgreSQL",
+          "code": "WITH sales_fact(order_id, amount, customer_id, date_id) AS (\n    VALUES (101, 900, 7, 20261203), (102, 600, 7, 20261204)\n), date_dim(date_id, calendar_date) AS (\n    VALUES (20261203, DATE '2026-12-03'), (20261204, DATE '2026-12-04')\n), customer_dim(customer_id, city_id, valid_from, valid_to) AS (\n    VALUES (7, 10, DATE '2026-12-01', DATE '2026-12-10'),\n           (7, 20, DATE '2026-12-10', NULL)\n), city_dim(city_id, city) AS (\n    VALUES (10, 'Самара'), (20, 'Москва')\n)\nSELECT f.order_id, d.calendar_date, g.city, f.amount\nFROM sales_fact AS f\nJOIN date_dim AS d ON d.date_id = f.date_id\nJOIN customer_dim AS c\n  ON c.customer_id = f.customer_id\n AND c.valid_to IS NULL\nJOIN city_dim AS g ON g.city_id = c.city_id\nORDER BY f.order_id;\n-- 101 | 2026-12-03 | Москва | 900\n-- 102 | 2026-12-04 | Москва | 600",
+          "result": "У клиента № 7 одна версия с valid_to IS NULL, и она уже действует. Поэтому оба заказа относятся к Москве, всего 1 500 ₽. Сравни заказ № 102 на 600 ₽ с предыдущим запросом. На дату покупки 4 декабря клиент жил в Самаре, а с 10 декабря живёт в Москве."
+        },
+        {
+          "title": "Проверка открытого периода · заказ клиента № 7 от 15 декабря",
+          "lang": "PostgreSQL",
+          "code": "WITH customer_dim(customer_id, city_id, valid_from, valid_to) AS (\n    VALUES (7, 10, DATE '2026-12-01', DATE '2026-12-10'),\n           (7, 20, DATE '2026-12-10', NULL)\n), city_dim(city_id, city) AS (\n    VALUES (10, 'Самара'), (20, 'Москва')\n)\nSELECT c.customer_id, g.city\nFROM customer_dim AS c\nJOIN city_dim AS g ON g.city_id = c.city_id\nWHERE c.customer_id = 7\n  AND DATE '2026-12-15' >= c.valid_from\n  AND (DATE '2026-12-15' < c.valid_to OR c.valid_to IS NULL);\n-- 7 | Москва",
+          "result": "Для проверки одного заказа подставили его дату и номер клиента прямо в WHERE. Получилась одна строка — Москва. Убери OR c.valid_to IS NULL и повтори запрос. Он вернёт ноль строк."
+        }
+      ],
+      "note": "Как избежать двойного подсчёта продаж? В нашей схеме я связываю заказ с клиентом по customer_id и проверяю, что дата покупки входит в период версии. Затем проверяю, что на каждый заказ приходится одна строка."
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · SCD",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/scd/"
+      }
+    ]
+  },
+  {
+    "id": "scd-type-3",
+    "title": "SCD Type 3 — текущий и предыдущий город",
+    "terms": [
+      "Теория хранилищ",
+      "SCD 3",
+      "SCD Type 3",
+      "медленно меняющиеся измерения",
+      "предыдущее значение",
+      "previous_city_id",
+      "customer_dim",
+      "UPDATE"
+    ],
+    "context": "В SCD Type 2 мы сохранили периоды проживания клиента № 7 в Самаре и Москве. Теперь для отчёта о последнем переезде нужны только два города рядом — откуда клиент уехал и где живёт сейчас.",
+    "summary": [
+      "В этом варианте SCD Type 3 у клиента одна строка. В city_id хранится текущий город, в previous_city_id — предыдущий.",
+      "Когда город меняется, копируем прежний city_id в previous_city_id и записываем новый номер города в city_id."
+    ],
+    "takeaway": "Одно поле для предыдущего города сохраняет только последний переход. После следующего переезда более ранний город в этой строке потеряется.",
+    "example": "10 декабря 2026 года клиент № 7 переехал из Самары (10) в Москву (20). После обновления previous_city_id = 10, city_id = 20. Клиент № 8 остался в Самаре.",
+    "tables": [
+      {
+        "caption": "До переезда · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "previous_city_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            "NULL",
+            10
+          ],
+          [
+            8,
+            "NULL",
+            10
+          ]
+        ]
+      },
+      {
+        "caption": "После переезда · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "previous_city_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            20
+          ],
+          [
+            8,
+            "NULL",
+            10
+          ]
+        ]
+      },
+      {
+        "caption": "city_dim не меняется · одна строка на город, ключ city_id",
+        "columns": [
+          "city_id",
+          "city"
+        ],
+        "rows": [
+          [
+            10,
+            "Самара"
+          ],
+          [
+            20,
+            "Москва"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Как прочитать строку клиента № 7 после переезда",
+      "lanes": [
+        {
+          "label": "Откуда уехал",
+          "steps": [
+            {
+              "title": "customer_dim",
+              "value": "previous_city_id = 10",
+              "kind": "data"
+            },
+            {
+              "title": "city_dim",
+              "value": "10 → Самара",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Где живёт сейчас",
+          "steps": [
+            {
+              "title": "customer_dim",
+              "value": "city_id = 20",
+              "kind": "data"
+            },
+            {
+              "title": "city_dim",
+              "value": "20 → Москва",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Что изменили в модели",
+        "text": "Рассматриваем тот же переезд в другой схеме. В Type 2 каждый период занимал отдельную строку. Здесь у клиента одна строка без дат. До первого известного переезда previous_city_id равен NULL."
+      },
+      {
+        "title": "Почему проверяем, изменился ли город",
+        "text": "В примере city_id всегда заполнен. Если повторно загрузить Москву, условие city_id <> 20 не даст заменить предыдущую Самару на Москву."
+      }
+    ],
+    "question": "После переезда из Самары (10) в Москву (20) клиент № 7 переехал в Казань (30). Какие значения теперь хранятся в previous_city_id и city_id?",
+    "today": {
+      "options": [
+        "previous_city_id = 10, city_id = 30",
+        "previous_city_id = 20, city_id = 30",
+        "previous_city_id = 30, city_id = 20"
+      ],
+      "correct": 1
+    },
+    "hint": "Посмотри, какой город был текущим непосредственно перед вторым переездом.",
+    "answer": "previous_city_id = 20 (Москва), city_id = 30 (Казань). В этих двух полях Самары больше нет.",
+    "followups": [
+      {
+        "question": "В customer_dim у клиента № 7 предыдущий город — Самара (10), текущий — Москва (20). Сообщение о переезде в Казань (30) пришло дважды подряд. Как сохранить Москву в previous_city_id при втором запуске UPDATE?",
+        "answer": "В WHERE добавляем AND city_id <> 30. После первого запуска текущий город уже Казань. Условие 30 <> 30 ложно, поэтому второй запуск не изменит строку. С числом 30 сравниваем код city_id из customer_dim. Название city хранится в city_dim.",
+        "examples": [
+          {
+            "title": "Два запуска одного UPDATE · запусти в новом соединении",
+            "lang": "PostgreSQL",
+            "code": "CREATE TEMP TABLE customer_dim (\n    customer_id INTEGER PRIMARY KEY,\n    previous_city_id INTEGER,\n    city_id INTEGER NOT NULL\n);\nINSERT INTO customer_dim VALUES (7, 10, 20), (8, NULL, 10);\n\n-- Первый запуск\nUPDATE customer_dim\nSET previous_city_id = city_id,\n    city_id = 30\nWHERE customer_id = 7\n  AND city_id <> 30;\n-- UPDATE 1\n\n-- То же сообщение пришло ещё раз\nUPDATE customer_dim\nSET previous_city_id = city_id,\n    city_id = 30\nWHERE customer_id = 7\n  AND city_id <> 30;\n-- UPDATE 0\n\nSELECT customer_id, previous_city_id, city_id\nFROM customer_dim\nORDER BY customer_id;\n-- 7 | 20   | 30\n-- 8 | NULL | 10",
+            "result": "У клиента № 7 сохранился переход Москва → Казань. Если убрать проверку city_id <> 30, при повторном запуске в обоих полях окажется 30. Клиент № 8 остался в Самаре."
+          }
+        ]
+      }
+    ],
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "В новом соединении с учебной базой PostgreSQL выполни весь пример. Временная таблица содержит двух клиентов из Самары. В Москву переехал только клиент № 7.",
+      "example": "CREATE TEMP TABLE customer_dim (\n    customer_id INTEGER PRIMARY KEY,\n    previous_city_id INTEGER,\n    city_id INTEGER NOT NULL\n);\nINSERT INTO customer_dim VALUES (7, NULL, 10), (8, NULL, 10);\n\nUPDATE customer_dim\nSET previous_city_id = city_id,\n    city_id = 20\nWHERE customer_id = 7\n  AND city_id <> 20;\n\nSELECT customer_id, previous_city_id, city_id\nFROM customer_dim\nORDER BY customer_id;\n-- 7 | 10   | 20\n-- 8 | NULL | 10",
+      "question": "В customer_dim(customer_id, previous_city_id, city_id) текущий город всегда заполнен. Клиент № 7 переехал из Самары (10) в Москву (20). Напиши один UPDATE, который сохранит прежний город и пропустит повторное сообщение о том же переезде.",
+      "hint": "В SET используй прежнее значение city_id. В WHERE проверь номер клиента и отличается ли город от нового.",
+      "answer": "UPDATE customer_dim\nSET previous_city_id = city_id,\n    city_id = 20\nWHERE customer_id = 7\n  AND city_id <> 20;",
+      "explanation": "Справа в SET PostgreSQL читает значения исходной строки. Старый код 10 попадает в previous_city_id. При повторном запуске у клиента уже стоит 20, поэтому строка не меняется."
+    },
+    "interview": {
+      "question": "Чем SCD Type 3 отличается от Type 2?",
+      "answer": "В Type 3 предыдущее значение хранят в отдельном столбце той же строки. Это удобно для сравнения текущего и предыдущего города. В Type 2 для каждого периода создают отдельную строку, чтобы можно было узнать город на дату заказа.",
+      "examples": [
+        {
+          "title": "Как обновить оба города одной командой",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "Для клиента № 7 отчёт покажет переезд из Самары в Москву. У клиента № 8 предыдущего города нет."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · SCD",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/scd/"
+      }
+    ]
+  },
+  {
+    "id": "scd-type-4",
+    "title": "SCD Type 4 — история в отдельной таблице",
+    "terms": [
+      "Теория хранилищ",
+      "SCD 4",
+      "SCD Type 4",
+      "медленно меняющиеся измерения",
+      "история изменений",
+      "аудит",
+      "customer_history",
+      "customer_dim",
+      "changed_at",
+      "INSERT SELECT"
+    ],
+    "context": "В примере SCD Type 3 после двух переездов клиента № 7 остались Москва и Казань. Как показать текущий город в профиле и при проверке найти все прежние города, включая Самару?",
+    "summary": [
+      "В классификации DE Infra SCD Type 4 хранит текущие значения в основной таблице, а прошлые — в отдельной таблице истории.",
+      "При переезде сначала добавляем прежний город и дату переезда в customer_history. Затем обновляем текущий город в customer_dim. Оба действия выполняем в одной транзакции."
+    ],
+    "takeaway": "customer_dim отвечает на вопрос «Где клиент живёт сейчас?». В customer_history видно, откуда и когда он уехал. Обе таблицы связаны по customer_id.",
+    "example": "Разыграем те же переезды с самого начала. 10 декабря 2026 года клиент № 7 уехал из Самары (10) в Москву (20). Для второго переезда в Казань (30) возьмём 16 декабря. В истории осталась Самара и добавилась Москва. В профиле теперь Казань.",
+    "tables": [
+      {
+        "caption": "До 16 декабря · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            20
+          ]
+        ]
+      },
+      {
+        "caption": "До 16 декабря · customer_history, одна строка на переезд, ключ (customer_id, changed_at) при одном переезде в день",
+        "columns": [
+          "customer_id",
+          "city_id",
+          "changed_at"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            "2026-12-10"
+          ]
+        ]
+      },
+      {
+        "caption": "После переезда в Казань · customer_dim, одна строка на клиента, ключ customer_id",
+        "columns": [
+          "customer_id",
+          "city_id"
+        ],
+        "rows": [
+          [
+            7,
+            30
+          ]
+        ]
+      },
+      {
+        "caption": "После переезда в Казань · customer_history, одна строка на переезд, ключ (customer_id, changed_at) при одном переезде в день",
+        "columns": [
+          "customer_id",
+          "city_id",
+          "changed_at"
+        ],
+        "rows": [
+          [
+            7,
+            10,
+            "2026-12-10"
+          ],
+          [
+            7,
+            20,
+            "2026-12-16"
+          ]
+        ]
+      },
+      {
+        "caption": "city_dim · одна строка на город, ключ city_id. Справочник общий для обеих таблиц.",
+        "columns": [
+          "city_id",
+          "city"
+        ],
+        "rows": [
+          [
+            10,
+            "Самара"
+          ],
+          [
+            20,
+            "Москва"
+          ],
+          [
+            30,
+            "Казань"
+          ]
+        ]
+      }
+    ],
+    "visual": {
+      "caption": "Клиент № 7 переехал из Москвы в Казань 16 декабря",
+      "lanes": [
+        {
+          "label": "Шаг 1 · сохраняем прежний город",
+          "steps": [
+            {
+              "title": "customer_dim до переезда",
+              "value": "7 → 20 (Москва)",
+              "kind": "data"
+            },
+            {
+              "title": "INSERT в customer_history",
+              "value": "7 · 20 · 16 декабря",
+              "kind": "action"
+            },
+            {
+              "title": "В истории",
+              "value": "Самара и Москва",
+              "kind": "result"
+            }
+          ]
+        },
+        {
+          "label": "Шаг 2 · обновляем профиль",
+          "steps": [
+            {
+              "title": "UPDATE customer_dim",
+              "value": "У клиента № 7 меняем 20 на 30",
+              "kind": "action"
+            },
+            {
+              "title": "В профиле",
+              "value": "Казань",
+              "kind": "result"
+            }
+          ]
+        }
+      ]
+    },
+    "details": [
+      {
+        "title": "Как читать changed_at",
+        "text": "В нашей схеме это дата, когда клиент уехал из указанного города. Строка 7 | 20 | 2026-12-16 означает, что клиент № 7 уехал из Москвы 16 декабря. Название находим в city_dim по city_id = 20."
+      },
+      {
+        "title": "Когда использовать VALUES, а когда INSERT … SELECT",
+        "text": "Если все три значения уже известны, их можно передать через VALUES. Если магазин прислал только новый город и дату переезда клиента № 7, прежний город берём из customer_dim через SELECT. Сначала сохраняем его в истории, затем обновляем профиль. Оба действия выполняем в одной транзакции."
+      },
+      {
+        "title": "Почему сохранилась Самара",
+        "text": "Мы ведём историю с первого переезда. При втором переезде добавляем строку, сохраняя первую. Если Самара уже потеряна в Type 3, для восстановления понадобится другой источник."
+      },
+      {
+        "title": "Чем отличается от Type 2",
+        "text": "В нашем примере Type 2 все периоды одного клиента лежали в customer_dim. Здесь в customer_dim у него одна текущая строка, а прежние значения находятся в customer_history."
+      }
+    ],
+    "question": "Клиент № 7 переехал из Казани (30) в Уфу (40) 20 декабря 2026 года. Какую строку добавишь в customer_history(customer_id, city_id, changed_at)?",
+    "today": {
+      "options": [
+        "7 | 30 | 2026-12-20",
+        "7 | 40 | 2026-12-20",
+        "7 | 30 | 2026-12-16"
+      ],
+      "correct": 0
+    },
+    "hint": "Посмотри, какой город записан в профиле непосредственно перед переездом.",
+    "answer": "7 | 30 | 2026-12-20. В этот день клиент уехал из Казани. Уфа (40) становится текущим городом в customer_dim.",
+    "followups": [
+      {
+        "question": "23 декабря пришло сообщение о переезде клиента № 7 в Уфу (40) 20 декабря 2026 года. Прежний город в сообщении не указан. Как в одной транзакции сохранить его в customer_history(customer_id, city_id, changed_at) и обновить профиль в customer_dim(customer_id, city_id)?",
+        "answer": "Сначала INSERT … SELECT копирует из профиля номер клиента и прежний город — Казань (30). В changed_at записываем дату переезда 20 декабря, хотя сообщение пришло 23 декабря. Затем UPDATE меняет city_id на 40 только у клиента № 7. Если выполнить UPDATE первым, SELECT прочитает уже Уфу.",
+        "examples": [
+          {
+            "title": "Из Казани в Уфу · выполни один раз в том же соединении после переезда в Казань",
+            "lang": "PostgreSQL",
+            "code": "BEGIN;\nINSERT INTO customer_history (customer_id, city_id, changed_at)\nSELECT customer_id, city_id, DATE '2026-12-20'\nFROM customer_dim\nWHERE customer_id = 7;\n\nUPDATE customer_dim\nSET city_id = 40\nWHERE customer_id = 7;\nCOMMIT;\n\nSELECT customer_id, city_id, changed_at\nFROM customer_history\nWHERE customer_id = 7\nORDER BY changed_at;\n-- 7 | 10 | 2026-12-10\n-- 7 | 20 | 2026-12-16\n-- 7 | 30 | 2026-12-20\n\nSELECT customer_id, city_id FROM customer_dim WHERE customer_id = 7;\n-- 7 | 40",
+            "result": "Сверь оба результата SELECT. В истории у клиента № 7 три строки, последняя — Казань (30) с датой отъезда 20 декабря. В профиле одна строка — Уфа (40)."
+          }
+        ]
+      }
+    ],
+    "practice": {
+      "dialect": "PostgreSQL",
+      "setup": "Выполни пример в новом соединении с учебной базой PostgreSQL. Временные таблицы показывают только клиента № 7. Договоримся, что за день у клиента не более одного переезда. Коды городов — 10 Самара, 20 Москва, 30 Казань.",
+      "example": "CREATE TEMP TABLE customer_dim (\n    customer_id INTEGER PRIMARY KEY,\n    city_id INTEGER NOT NULL\n);\nCREATE TEMP TABLE customer_history (\n    customer_id INTEGER NOT NULL,\n    city_id INTEGER NOT NULL,\n    changed_at DATE NOT NULL,\n    PRIMARY KEY (customer_id, changed_at)\n);\nINSERT INTO customer_dim VALUES (7, 20);\nINSERT INTO customer_history VALUES (7, 10, DATE '2026-12-10');\n\nBEGIN;\nINSERT INTO customer_history (customer_id, city_id, changed_at)\nSELECT customer_id, city_id, DATE '2026-12-16'\nFROM customer_dim\nWHERE customer_id = 7 AND city_id = 20;\n\nUPDATE customer_dim\nSET city_id = 30\nWHERE customer_id = 7 AND city_id = 20;\nCOMMIT;\n\nSELECT customer_id, city_id FROM customer_dim;\n-- 7 | 30\n\nSELECT city_id, changed_at\nFROM customer_history\nWHERE customer_id = 7\nORDER BY changed_at;\n-- 10 | 2026-12-10\n-- 20 | 2026-12-16",
+      "question": "В customer_history(customer_id, city_id, changed_at) хранятся прежние города и даты отъезда. Напиши SELECT, который покажет коды прежних городов клиента № 7 и даты отъезда от ранней к поздней.",
+      "hint": "Отбери строки по номеру клиента и отсортируй по дате отъезда.",
+      "answer": "SELECT city_id, changed_at\nFROM customer_history\nWHERE customer_id = 7\nORDER BY changed_at;",
+      "explanation": "Из истории получим две строки в порядке переездов. Казань пока встречается только в основной таблице."
+    },
+    "interview": {
+      "question": "Как в SCD Type 4 разделены текущие данные и история?",
+      "answer": "В варианте из DE Infra основная таблица хранит текущее состояние, а отдельная таблица — прошлые значения и даты изменений. Например, профиль показывает Казань, а из истории видно, когда клиент уехал из Самары и Москвы.",
+      "examples": [
+        {
+          "title": "Сохранить Москву в истории и обновить профиль",
+          "lang": "PostgreSQL",
+          "practiceExample": true,
+          "result": "В customer_dim остаётся одна строка (7, 30). В истории две записи — отъезд из Самары 10 декабря и из Москвы 16 декабря."
+        }
+      ]
+    },
+    "sources": [
+      {
+        "section": "Онлайн-курс",
+        "title": "DE Infra · Теория хранилищ · SCD 4 — основная + история отдельно",
+        "url": "https://dock.prod.de-infra.ru/onboarding/database/storage-theory/modeli-dannyh/scd/"
+      }
+    ]
+  },
+  {
     "id": "sql-relations",
     "title": "Таблицы и ключи — как связать заказ и клиента",
     "terms": [
