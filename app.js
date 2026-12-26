@@ -191,7 +191,7 @@ function renderInterview(card, quiz) {
 function renderCard(card, quiz, mockOnly = false) {
   const article = document.createElement('article');
   article.append(element('h2', mockOnly && card.mockTitle ? card.mockTitle : card.title));
-  if (mockOnly && card.followups?.length) {
+  if (mockOnly && card.followups?.length && card.mockTitle) {
     renderFollowups(article, card, quiz);
     renderSources(article, card);
     return article;
@@ -291,7 +291,7 @@ function renderFollowups(article, card, quiz, title = 'Мок SQL') {
     const demos = examples ?? (sql ? [{ title: 'SQL и результат', lang: 'PostgreSQL', code: sql }] : []);
     appendExamples(solution, demos, source?.practice ?? card.practice, !title.startsWith('Мок БД'));
     if (note) solution.append(disclosure('Что уточнить на собеседовании', note));
-    if (!quiz && title === 'Мок БД') {
+    if (!quiz && (title === 'Мок БД' || (title === 'Мок SQL' && visual))) {
       const extra = document.createElement('details');
       extra.append(element('summary', question), solution);
       review.append(extra);
@@ -325,7 +325,7 @@ function renderSources(article, card) {
   article.append(references);
 }
 
-function renderDbReview(article, item, count, quiz) {
+function renderReview(article, item, count, quiz) {
   const { card, n, question, answer, examples, note, visual } = item;
   const heading = element('h2', question);
   heading.tabIndex = -1;
@@ -350,7 +350,8 @@ function renderDbReview(article, item, count, quiz) {
   const solution = quiz ? disclosure('Показать ответ', answer) : document.createElement('div');
   if (!quiz) solution.append(element('p', answer));
   solution.className = 'db-answer';
-  solution.append(renderVisual(visual ?? card.visual));
+  const diagram = visual ?? (card.interview?.question === question ? card.visual : null);
+  if (diagram) solution.append(renderVisual(diagram));
   if (note) solution.append(disclosure('Что важно уточнить', note));
   appendExamples(solution, examples, card.practice, false);
   const link = element('a', 'Открыть полную карточку');
@@ -360,7 +361,7 @@ function renderDbReview(article, item, count, quiz) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json?v=db-dec17', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=review-dec24', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
@@ -392,8 +393,8 @@ async function start() {
       results.replaceChildren();
       if (!item) return;
       const article = document.createElement('article');
-      if (section.value.startsWith('Мок БД · ')) {
-        renderDbReview(article, item, round.length, quiz);
+      if (section.value !== 'Мок БД') {
+        renderReview(article, item, round.length, quiz);
         const url = new URL(location.href);
         url.searchParams.delete('card');
         url.searchParams.set('round', section.value);
@@ -440,7 +441,7 @@ async function start() {
 
   search.addEventListener('input', filterTopics);
   section.addEventListener('change', () => {
-    if (!section.value.startsWith('Мок БД · ') && new URLSearchParams(location.search).get('round')?.startsWith('Мок БД · ')) {
+    if ((!rounds.has(section.value) || section.value === 'Мок БД') && new URLSearchParams(location.search).has('round')) {
       history.replaceState(null, '', location.pathname);
     }
     filterTopics();
