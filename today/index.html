@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Сегодня · DE-learn</title>
+  <link rel="stylesheet" href="style.css?v=1">
+  <script type="module" src="app.mjs?v=1"></script>
+</head>
+<body>
+  <main>
+    <nav><a href="../" class="back">← DE-learn</a><button class="quiet" id="lock" hidden>Закрыть</button></nav>
+    <form id="gate" class="paper">
+      <div class="keymark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="13" width="20" height="15" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v4"/></svg></div>
+      <h1>Сегодня</h1><p>Открой занятие. Место остановки сохранится в этом браузере.</p>
+      <label for="secret">Пароль</label>
+      <input id="secret" type="password" name="password" autocomplete="current-password" required autofocus>
+      <button class="primary" type="submit">Открыть занятие <span aria-hidden="true">→</span></button>
+      <output id="gateMsg" role="alert"></output>
+      <noscript>Для проверки заданий нужен JavaScript.</noscript>
+    </form>
+    <div id="school" hidden>
+      <section class="hero" aria-label="Ход занятия">
+        <div class="flex"><h1>Сегодня</h1><time id="date"></time></div>
+        <div class="flex stats"><span id="progress"></span><span id="grade"></span></div>
+        <div id="track" role="progressbar" aria-label="Выполнено заданий" aria-valuemin="0" aria-valuemax="5"></div>
+      </section>
+      <p id="warning" role="alert" hidden></p>
+      <section id="stage" class="paper" aria-label="Текущее задание"></section>
+      <p id="persistence" role="status"></p>
+      <section id="tools" aria-label="Дополнительно">
+        <details id="desk"><summary>Практика на ПК</summary><div id="pcTask"></div></details>
+        <details id="history"><summary>Мой прогресс</summary><div id="historyBody"></div></details>
+        <details id="support"><summary>Как это работает</summary>
+          <p>На экране одно задание. Сначала два вопроса на повторение, затем короткий разбор, сборка решения и проверка на другом примере. Можно закрыть страницу в любой момент и продолжить в этом браузере.</p>
+          <p>После ошибки или подсказки вопрос попадает в очередь на завтра. После самостоятельного ответа интервал до постановки в очередь растёт от 1 до 3, 7, 14 и 30 дней. За занятие увидишь только два повтора. Пропущенные дни отрабатывать не нужно.</p>
+          <p>Оценка за день учитывает первые ответы. Верно без подсказки — 10 баллов, с подсказкой — 5, ошибка — 0. Берём среднее по отвеченным вопросам за сегодня. Пауза и работа на ПК на баллы не влияют.</p>
+          <p>Сайт проверяет варианты, числа и порядок фрагментов. Код на странице не запускается. Ответы и подсказки подготовлены заранее. После завершения маршрута знакомые темы возвращаются для практики.</p>
+          <p>Для продолжения с другого устройства сохрани зашифрованный файл, перенеси его и открой здесь. При загрузке сохранение из файла заменит прогресс в этом браузере.</p>
+          <div class="backup"><button id="export">Сохранить файл</button><button id="import">Загрузить файл</button></div>
+          <input type="file" id="restore" accept=".json,application/json" hidden>
+          <p id="backupMsg" role="status"></p>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
