@@ -1,0 +1,148 @@
+// Daily blocks are independent of the quiz and of SQLka's own checkboxes.
+export const names={
+  topic:'КУРС · одна тема', drill:'Повторение тем', quiz:'Пять заданий', mentor:'Курс ментора',
+  pc:'Проект SQLka', mock:'Мок-собеседование', errors:'Разбор ошибок', python:'Практика Python',
+  sql:'Практика SQL', audio:'Аудиотека', english:'Английский', hse:'ВШЭ', search:'Поиск вакансий',
+  apply:'Отклик', interviews:'Разбор собеседования', promo:'Продвижение SQLka', plan:'Планы на неделю',
+  rest:'Перерыв', lunch:'Обед и прогулка', business:'Бизнес-практикум', custom:'Своё занятие'
+}
+export const modes={vacation:'Каникулы · 6 ч с перерывами',short:'Лёгкий день · 90 мин',calendar:'По календарю DE-learn',own:'Свой план'}
+export const clock=min=>String(Math.floor(min/60)%24).padStart(2,'0')+':'+String(min%60).padStart(2,'0')
+export const weekday=date=>(new Date(date+'T12:00:00').getDay()+6)%7
+export const pause=k=>k==='rest'||k==='lunch'
+// Read the same named rounds as the handbook. One question may appear in several rounds.
+export function interviewRounds(cards,subject,labs){
+  const sets=new Map()
+  function put(name,item,n){
+    if(!item?.question||!item.answer)return
+    if(!sets.has(name))sets.set(name,[])
+    sets.get(name).push({...item,n})
+  }
+  if(subject==='Python'){
+    labs.forEach(c=>put('Python',c.interview))
+    return sets
+  }
+  const sql=subject==='SQL'
+  for(const c of cards.values()){
+    if(sql===c.id.startsWith('sql-'))put(subject,c.interview)
+  }
+  for(const c of cards.values()){
+    const db=(c.dbMock||[]).map(q=>q.useInterview?{...c.interview,...q}:q)
+    if(!sql)for(const q of db)put('Мок БД',q,q.n)
+    for(const q of [c.interview,...c.followups||[],...db]){
+      if(q?.useInterview)continue
+      for(const [name,n] of Object.entries(q?.rounds||{})){
+        if(sql===name.includes('SQL'))put(name,q,n)
+      }
+    }
+  }
+  for(const items of sets.values())items.sort((a,b)=>(a.n||0)-(b.n||0))
+  return sets
+}
+export function safeUrl(raw){
+  try{
+    const u=new URL(raw)
+    if(u.protocol==='https:'&&!u.username&&!u.password)return u.href
+  }catch{}
+  return ''
+}
+export function planFor(config,date,weeks){
+  const day=weekday(date), plan=[], counts={}
+  let t=config.mode==='calendar'&&day===5?600:540
+  function add(kind,min,other={}){
+    const n=counts[kind]=(counts[kind]||0)+1
+    plan.push({key:kind+n,kind,min,title:names[kind],...other})
+  }
+  const cycle=['python','sql','python','sql','python','sql','python'][day]
+  if(config.mode==='calendar'){
+    const label={m:'mentor',p:'pc',u:'hse',v:'search',r:'apply',h:'interviews',a:'english',c:'promo',l:'plan'}
+    const blocks=weeks[config.week]?.[day]||''
+    ;[...blocks].forEach((k,i)=>{
+      const duration=day===5&&i===2?30:60
+      if('bsy'.includes(k)){
+        if(!counts.quiz)add('quiz',15)
+        else add('drill',15)
+        add('mock',35,{subject:{b:'Базы данных',s:'SQL',y:'Python'}[k]})
+        add('errors',10)
+      }else if(k==='m'||k==='x'){
+        if(!counts.topic){
+          add('topic',15)
+          add('mentor',(k==='x'?30:duration)-15)
+        }else add(cycle,duration)
+        if(k==='x')add('pc',30)
+      }else if(label[k])add(label[k],duration)
+      if(i<blocks.length-1)i===2?add('lunch',60):add('rest',15)
+    })
+  }else if(config.mode!=='own'){
+    add('topic',15)
+    add('quiz',15)
+    add('rest',10)
+    if(config.mode==='short'){
+      add('mentor',20);add('pc',30)
+    }else{
+      add('mentor',45);add('drill',15);add('rest',20);add('pc',60);add('lunch',60)
+      add('mock',45,{subject:day%2?'SQL':'Базы данных'});add('rest',15);add('errors',30)
+      add(cycle,20);add(day%2?'audio':'english',10)
+    }
+  }
+  for(const x of config.extra){
+    if(x.disabled||!(x.when==='all'||(x.when==='work'&&day<5)||x.when===date||x.when===String(day)))continue
+    const {kind,min,title,key,url,task}=x
+    add(kind,min,{key,title,url,task})
+  }
+  return plan.map(item=>{
+    const start=t
+    t+=item.min
+    return {...item,start,end:t}
+  })
+}
+export function setupDay(state,date,week=2) {
+  const ws=state.workspace??={mode:'vacation',week,extra:[],days:{},notes:{},lab:{},links:{}}
+  // Older saves had a sequential route. The cursor could only advance by completing a step.
+  ws.pcDone??=Array.from({length:state.pc},(_,i)=>i)
+  const d=ws.days[date]??={done:[],skip:[],focus:null,inputs:{},drills:[]}
+  return d
+}
+export function finishProjectStep(state,total){
+  const done=state.workspace.pcDone
+  if(state.pc>=total)return
+  if(!done.includes(state.pc))done.push(state.pc)
+  do{state.pc++}while(state.pc<total&&done.includes(state.pc))
+  if(state.pc===total&&done.length<total){
+    state.pc=0
+    while(done.includes(state.pc))state.pc++
+  }
+}
+export function progress(d,plan){
+  const tasks=plan.filter(x=>!pause(x.kind))
+  return [tasks.filter(x=>d.done.includes(x.key)).length,tasks.length]
+}
+export function complete(d,key,skip=false){
+  d.done=d.done.filter(x=>x!==key)
+  d.skip=d.skip.filter(x=>x!==key)
+  ;(skip?d.skip:d.done).push(key)
+  d.focus=null
+  d.timer=null
+}
+export function resume(d,key){
+  d.done=d.done.filter(x=>x!==key)
+  d.skip=d.skip.filter(x=>x!==key)
+  d.focus=key
+  d.timer=null
+}
+export function pick(d,plan){
+  return plan.find(x=>x.key===d.focus)||plan.find(x=>!d.done.includes(x.key)&&!d.skip.includes(x.key))
+}
+export function timerLeft(timer,now=Date.now()){
+  return Math.max(0,Math.ceil(((timer.until??(now+timer.left))-now)/1000))
+}
+export function validWorkspace(ws){
+  if(ws==null)return true
+  const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)
+  return obj(ws)&&Object.hasOwn(modes,ws.mode)&&Number.isInteger(ws.week)&&ws.week>=0&&ws.week<4&&
+    obj(ws.notes)&&obj(ws.lab)&&obj(ws.links)&&obj(ws.days)&&Array.isArray(ws.extra)&&
+    (ws.pcDone==null||Array.isArray(ws.pcDone)&&ws.pcDone.every(i=>Number.isSafeInteger(i)&&i>=0))&&
+    ws.extra.every(x=>Object.hasOwn(names,x.kind)&&/^extra-[\w-]+$/.test(x.key)&&
+      typeof x.title==='string'&&Number.isSafeInteger(x.min)&&x.min>=1&&x.min<=240&&typeof x.when==='string')&&
+    Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills))
+}

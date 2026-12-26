@@ -1,4 +1,4 @@
-import {logMark,nextReview} from './engine.mjs?v=2'
+import {logMark,nextReview} from './engine.mjs?v=3'
 
 // This is the archive at launch. Never append new topics here. A new id can be
 // inserted anywhere in the handbook, including before the SQL section.
@@ -30,14 +30,50 @@ export function catalog(list) {
 export const historyFor=(state,c)=>state.course?.history[key(c)]
 export const fresh=(cards,state)=>Array.from(cards.values()).filter(c=>
   !archive.has(c.id)&&!recent.includes(c.id)&&!historyFor(state,c))
+export function dueTopics(cards,state,date){
+  return [...cards.values()].filter(c=>historyFor(state,c)?.date<=date)
+    .sort((a,b)=>historyFor(state,a).date.localeCompare(historyFor(state,b).date))
+}
+export function reviewCandidate(cards,state,date){
+  const available=c=>c.id!==state.course?.other?.card.id
+  return dueTopics(cards,state,date).find(available)||
+    unseen(cards,state).find(c=>archive.has(c.id)&&available(c))
+}
+// A detour into revision keeps the unfinished lesson and its draft intact.
+export function switchStudy(state,drilling,date){
+  const course=state.course??={history:{}}
+  let changed=false
+  if(!!course.drilling!==drilling){
+    ;[course.active,course.other]=[course.other,course.active]
+    course.drilling=drilling
+    changed=true
+  }
+  const a=course.active
+  if(a?.step==='result'&&(a.answeredOn||historyFor(state,a.card)?.attempt)!==date){
+    delete course.active
+    changed=true
+  }
+  return changed
+}
+export function unseen(cards,state) {
+  const remaining=[...cards.values()].filter(c=>!historyFor(state,c))
+  const archived=remaining.filter(c=>archive.has(c.id))
+  const sql=archived.filter(c=>c.id.startsWith('sql-'))
+  const db=archived.filter(c=>!c.id.startsWith('sql-'))
+  const ordered=Array.from({length:Math.max(sql.length,db.length)},(_,i)=>[db[i],sql[i]]).flat().filter(Boolean)
+  const prior=recent.map(id=>cards.get(id)).filter(c=>c&&!historyFor(state,c))
+  // Mix SQL and theory even if only a single new topic is taken each day.
+  const n=[...cards.values()].filter(c=>archive.has(c.id)&&historyFor(state,c)).length
+  if(n%2&&sql.length)ordered.unshift(...ordered.splice(ordered.indexOf(sql[0]),1))
+  return [...fresh(cards,state),...prior,...ordered]
+}
 export function recommend(cards,state,date){
   const added=fresh(cards,state)
   if(added.length)return added[0]
-  const due=[...cards.values()].filter(c=>historyFor(state,c)?.date<=date)
-    .sort((a,b)=>historyFor(state,a).date.localeCompare(historyFor(state,b).date))
+  const due=dueTopics(cards,state,date)
   const missed=due.find(c=>!historyFor(state,c).level)
-  const pending=recent.map(id=>cards.get(id)).find(c=>c&&!historyFor(state,c))
-  return missed||pending||due[0]
+  const pending=unseen(cards,state)[0]
+  return (missed&&!(historyFor(state,missed).retries>=1)&&missed)||pending||due[0]
 }
 
 // Keep a snapshot only while working. Edits and temporary network outages
@@ -68,18 +104,19 @@ export function assess(state,date,value){
   const mark=correct?(task.hint?1:2):0
   const first=course.history[id]?.attempt!==date
   if(first){
-    course.history[id]={...nextReview(date,mark,course.history[id]),attempt:date}
+    const previous=course.history[id]
+    course.history[id]={...nextReview(date,mark,previous),attempt:date,
+      retries:!previous||mark===2?0:(previous.retries||0)+1}
     if(quiz)logMark(state,date,{id,title:c.title,mark})
   }
   course.offered=date
-  Object.assign(task,{step:'result',value,mark,first})
+  Object.assign(task,{step:'result',value,mark,first,answeredOn:date})
   return true
 }
 export function validCourse(c) {
   if(c==null)return true
-  const a=c.active
   return !!c.history && typeof c.history==='object'&&!Array.isArray(c.history)&&
     Object.entries(c.history).every(([k,h])=>k.startsWith('card:')&&text(h?.date)&&text(h.attempt)&&Number.isInteger(h.level))&&
-    (!a||(isCard(a.card)&&['read','question','result'].includes(a.step)&&typeof a.draft==='string'&&
+    [c.active,c.other].every(a=>!a||(isCard(a.card)&&['read','question','result'].includes(a.step)&&typeof a.draft==='string'&&
       (a.step!=='result'||[0,1,2].includes(a.mark))))
 }

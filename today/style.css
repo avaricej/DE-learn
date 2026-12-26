@@ -161,4 +161,41 @@ textarea,select{display:block;max-width:100%;width:100%;font:inherit;color:inher
   .flow small{margin:0}
   .flow:not(.parallel)>div+div::before{content:"↓";top:-19px;left:calc(50% - 10px)}
 }
+.hero{margin-bottom:0}
+#blockBar,#below{padding:9px 4px}
+#blockBar b,#below span{font-size:14px;color:#436066;line-height:1.4;overflow-wrap:anywhere}
+#timer,#skip{flex:none;min-height:39px;font-size:14px}
+#timer{border-radius:24px;font-weight:650;color:var(--green);font-variant-numeric:tabular-nums;background:#fff;padding:7px 13px}
+#persistence{margin:0 0 14px}
+#settings,#overviewBody{margin:12px 0 0;overflow-wrap:anywhere}
+#overviewBody .flex{margin-bottom:12px}
+#overviewBody h2{margin:0}
+.line{border:0;border-top:1px solid var(--border);border-radius:0;width:100%;padding:12px 6px;display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:8px;text-align:left;font-size:15px}
+.line time,.line small{color:var(--dim);font-weight:500;font-variant-numeric:tabular-nums;font-size:14px}
+.line.current{background:var(--mint);color:#065740;border-radius:10px}
+.added{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border)}
+.added span{flex:1;font-size:14px}
+#settings input,#settings select{margin:5px 0 14px}
+#settings fieldset{border:0;padding:0;min-width:0;margin:0}
+#stage label,#settings label{display:block;font-size:15px;color:var(--dim);font-weight:600;margin-top:15px}
+#settings .primary,#stage .primary,.wide{margin-top:12px}
+#stage .feedback+.primary{margin-top:0}
+#stage .wide{font-size:15px;width:100%}
+a.out{display:block;padding:12px 14px;text-align:center;text-decoration:none;border:1px solid #abe1ca;margin:14px 0 10px;border-radius:12px;background:var(--mint);font-size:15px}
+#quick,.resources{display:flex;flex-wrap:wrap;gap:7px;padding:8px 0}
+#quick button,.resources a{padding:9px 11px;font-size:14px;min-height:42px}
+#tryCode{font:16px/1.45 ui-monospace,Consolas,monospace}
+#episode,#chatStatus{font-size:15px;color:var(--dim);margin-top:9px}
+#stage textarea{margin-top:6px}
+#stage p,#stage h3,#stage .kicker{overflow-wrap:anywhere}
+#settings .quiet{font-size:13px}
+@media(max-width:440px){
+  .line{grid-template-columns:44px 1fr auto;gap:5px;font-size:14px}
+  .line time,.line small{font-size:13px}
+  .added{flex-wrap:wrap}
+  .added span{flex-basis:100%}
+  #timer{padding:6px 10px}
+  #blockBar b,#below span{font-size:13px}
+  #quick button{flex:1 1 43%;padding:8px}
+}
 [hidden]{display:none!important}

@@ -1,0 +1,429 @@
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,finishProjectStep,interviewRounds} from './day.mjs?v=3'
+import {localDate,tally,prepare} from './engine.mjs?v=3'
+import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
+
+const $=id=>document.getElementById(id)
+const list=['custom','mentor','pc','mock','errors','topic','drill','quiz','python','sql','audio','english','hse','search','apply','interviews','promo','business','plan','rest','lunch']
+const chooseWeek=()=>{
+  try{return ['0','1','2','3'].includes(localStorage.getItem('scheduleMode'))?+localStorage.getItem('scheduleMode'):2}catch{return 2}
+}
+const instructions={
+  mentor:'Открой следующий урок в программе ментора. Прочитай один пример и назови, что поменялось в данных. Если непонятно, отправь готовое сообщение в «КУРС». В конце запиши один вывод или место остановки.',
+  hse:'Открой ближайшее задание или экзаменационный вопрос. Сделай один пункт. В конце запиши, что осталось сдать.',
+  search:'Сохрани 2 подходящие вакансии. Для каждой выпиши один навык, который уже есть, и один, который нужно проверить.',
+  apply:'Выбери одну вакансию. Сверь требования со своим опытом, адаптируй резюме и запиши результат отклика.',
+  interviews:'Выбери один вопрос с собеседования. Запиши, где возникла трудность, и проговори исправленный ответ.',
+  promo:'Выбери одну задачу SQLka. Опиши условие, ошибку и решение. Сохрани черновик или запиши, где вышел разбор.',
+  plan:'Выбери один результат на следующую неделю. Сверь сроки ВШЭ и при необходимости поменяй режим дня.',
+  business:'Выбери одно упражнение. Запиши, какой результат можно проверить на этой неделе.',
+  rest:'Встань, попей воды и отойди от экрана. Начни следующий шаг, когда будешь готов.',
+  lunch:'Пообедай и прогуляйся. Место остановки сохранено.'
+}
+const linkLabels={mentor:'Материалы ментора',mock:'Telegram-бот',hse:'Курс ВШЭ',search:'Вакансии',apply:'Мои отклики',english:'Английский'}
+const option=(e,v,l)=>'<option value="'+e(v)+'">'+e(l)+'</option>'
+const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' →</button>'
+
+export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,copyNext}){
+  let date,ws,d,plan,block,interval,exercise
+  const source=()=>({...data.links,...ws.links})
+  const link=(url,label)=>safeUrl(url)?'<a class="out" href="'+e(safeUrl(url))+'" target="_blank" rel="noopener noreferrer">'+e(label)+' ↗</a>':''
+  const p=text=>'<p>'+e(text)+'</p>'
+  const watch=(id,obj,prop)=>{$(id).oninput=()=>{obj[prop]=$(id).value;save()}}
+  const commit=()=>{save();render(true)}
+  function jump(key){
+    resume(d,key)
+    commit()
+  }
+  function add(kind,now=false,extra={}){
+    const key='extra-'+crypto.randomUUID()
+    ws.extra.push({key,kind,title:names[kind],min:20,when:date,...extra})
+    if(now)d.focus=key
+    commit()
+  }
+  function jumpKind(kind){
+    const to=plan.find(x=>x.kind===kind&&!d.done.includes(x.key))
+    if(to)jump(to.key)
+    else add(kind,true)
+  }
+  function finish(skip=false){
+    if(!block)return
+    complete(d,block.key,skip)
+    commit()
+  }
+  function startDay(){
+    const now=localDate()
+    if(now!==date){
+      date=now
+      const initial=!state.workspace
+      d=setupDay(state,date,chooseWeek())
+      ws=state.workspace
+      if(initial&&state.current.finished)d.done.push('quiz1')
+      if(initial&&!state.current.finished&&(state.current.answers.length||state.current.hint||state.current.draft!=null)&&!state.course?.active)d.focus='quiz1'
+      if(initial&&state.course?.paused)d.skip.push('topic1')
+      if(ws.mode==='calendar')ws.week=chooseWeek()
+      save()
+    }
+    plan=planFor(ws,date,data.weeks)
+    block=pick(d,plan)
+    if(switchStudy(state,block?.kind==='drill',date))save()
+    const active=state.course?.active
+    if(block&&['topic','drill'].includes(block.kind)){
+      if(active){
+        if(state.course.paused){state.course.paused=false;save()}
+      }else{
+        const cards=catalog()
+        const target=block.kind==='drill'?reviewCandidate(cards,state,date):
+          unseen(cards,state).find(c=>c.id!==state.course.other?.card.id)||recommend(cards,state,date)
+        if(target){
+          begin(state,target,date)
+          if(block.kind==='drill')state.course.active.step='question'
+          save()
+        }
+      }
+    }
+    if(block?.kind==='quiz'&&state.current.finished&&block.key!=='quiz1'&&!d.inputs[block.key]){
+      state.current=null
+      prepare(data,state,date)
+      d.inputs[block.key]='started'
+      save()
+    }
+  }
+  function lessonDone(){
+    const c=state.course
+    if(c.active.step!=='result'){
+      c.paused=true
+      finish(true)
+      return
+    }
+    delete c.active
+    if(block.kind==='drill'){
+      d.drills.push(block.key)
+      if(d.drills.filter(k=>k===block.key).length<3&&reviewCandidate(catalog(),state,date)){commit();return}
+    }
+    finish()
+  }
+  function tick(){
+    if(!block)return
+    const timer=d.timer?.key===block.key?d.timer:null
+    const seconds=timer?timerLeft(timer):block.min*60
+    const time=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+    $('timer').textContent=!timer?'▷ '+block.min+' мин':seconds?(timer.until?'Ⅱ ':'▷ ')+time:'Время вышло'
+    $('timer').setAttribute('aria-label',!timer?'Запустить таймер на '+block.min+' мин':seconds?(timer.until?'Пауза ':'Продолжить ')+time:'Начать отсчёт заново')
+    if(!seconds)clearInterval(interval)
+  }
+  $('timer').onclick=()=>{
+    const t=d.timer?.key===block.key?d.timer:null
+    const left=t&&timerLeft(t)?timerLeft(t)*1000:block.min*60000
+    d.timer=t?.until&&timerLeft(t)?{key:block.key,left}:{key:block.key,until:Date.now()+left}
+    save();timer()
+  }
+  function timer(){
+    clearInterval(interval)
+    if(!block)return
+    if(d.timer?.key===block.key&&d.timer.until)interval=setInterval(tick,1000)
+    tick()
+  }
+  const label=x=>x.title+(x.subject?' · '+x.subject:'')
+  function bar(){
+    $('blockBar').hidden=$('below').hidden=!block
+    const [done,total]=progress(d,plan)
+    $('overview').textContent='План на день · '+done+' из '+total
+    if(block){
+      $('blockLabel').textContent=clock(block.start)+'–'+clock(block.end)+' · '+label(block)
+      const after=plan.find(x=>x.key!==block.key&&!d.done.includes(x.key)&&!d.skip.includes(x.key))
+      $('upcoming').textContent=after?'Далее · '+label(after):'Далее · итоги дня'
+      $('skip').textContent='Пропустить'
+    }
+    timer()
+    const panel=$('overviewBody')
+    panel.innerHTML='<div class="flex"><h2>План на день</h2><button class="quiet" id="hidePlan">Закрыть план</button></div>'+
+      '<p class="footline">'+e(modes[ws.mode])+' · '+plan.reduce((s,x)=>s+x.min,0)+' мин с перерывами</p>'+
+      plan.map(x=>'<button class="line'+(block===x?' current':'')+'" data-go="'+e(x.key)+'"><time>'+clock(x.start)+'</time><span>'+e(label(x))+'</span><small>'+
+      (d.done.includes(x.key)?'✓':d.skip.includes(x.key)?'Пропуск':x.min+' мин')+'</small></button>').join('')
+    for(const b of panel.querySelectorAll('[data-go]'))b.onclick=()=>jump(b.dataset.go)
+    $('hidePlan').onclick=closePanels
+  }
+  function closePanels(){
+    $('overviewBody').hidden=$('settings').hidden=true
+    $('overview').setAttribute('aria-expanded','false')
+  }
+  $('overview').onclick=()=>{
+    $('settings').hidden=true
+    $('overviewBody').hidden=!$('overviewBody').hidden
+    $('overview').setAttribute('aria-expanded',!$('overviewBody').hidden)
+  }
+  $('skip').onclick=()=>finish(true)
+  $('settingsLink').onclick=()=>{
+    const opening=$('settings').hidden
+    closePanels()
+    if(opening){settings();$('settings').hidden=false}
+  }
+  $('settingsDone').onclick=()=>{closePanels();render(true)}
+  $('mode').innerHTML=Object.entries(modes).map(([k,v])=>option(e,k,v)).join('')
+  $('type').innerHTML=list.map(k=>option(e,k,names[k])).join('')
+  $('type').onchange=()=>{
+    const hide=$('type').value!=='custom'
+    $('customFields').disabled=$('customFields').hidden=hide
+    $('extraName').required=!hide
+  }
+  $('type').onchange()
+  function settings(){
+    $('mode').value=ws.mode
+    $('weekBox').hidden=ws.mode!=='calendar'
+    $('week').selectedIndex=ws.week
+    $('extras').innerHTML=ws.extra.filter(x=>x.when===date||x.when.length<10).map(x=>
+      '<div class="added"><span>'+e(x.title)+' · '+x.min+' мин · '+e(x.when===date?'сегодня':({work:'будни',all:'ежедневно'}[x.when]||['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][+x.when]))+'</span>'+
+      '<button class="quiet" data-toggle="'+e(x.key)+'">'+(x.disabled?'Включить':'Выключить')+'</button>'+
+      '<button class="quiet" data-remove="'+e(x.key)+'">Убрать</button></div>').join('')
+    for(const b of $('extras').querySelectorAll('[data-toggle]'))b.onclick=()=>{
+      const x=ws.extra.find(x=>x.key===b.dataset.toggle)
+      x.disabled=!x.disabled;save();render();settings()
+    }
+    for(const b of $('extras').querySelectorAll('[data-remove]'))b.onclick=()=>{
+      ws.extra=ws.extra.filter(x=>x.key!==b.dataset.remove);save();render();settings()
+    }
+    $('personalLinks').innerHTML=Object.entries(linkLabels).map(([k,label])=>
+      '<label>'+e(label)+'<input type="url" maxlength="600" placeholder="https://" data-url="'+k+'" value="'+e(source()[k]||'')+'"></label>').join('')
+    for(const input of $('personalLinks').querySelectorAll('input')){
+      input.oninput=()=>input.setCustomValidity('')
+      input.onchange=()=>{
+        const raw=input.value.trim()
+        if(raw&&!safeUrl(raw)){input.setCustomValidity('Нужна обычная ссылка https://');input.reportValidity();return}
+        if(raw)ws.links[input.dataset.url]=safeUrl(raw)
+        else delete ws.links[input.dataset.url]
+        save()
+      }
+    }
+  }
+  $('mode').onchange=()=>{
+    ws.mode=$('mode').value
+    if(ws.mode==='calendar')ws.week=chooseWeek()
+    d.focus=null;d.timer=null
+    save();render();settings()
+    if(ws.mode==='own')$('addBlock').open=true
+  }
+  $('week').onchange=()=>{
+    ws.week=$('week').selectedIndex
+    try{localStorage.setItem('scheduleMode',ws.week)}catch{}
+    d.focus=null;d.timer=null;save();render()
+  }
+  $('extraForm').onsubmit=event=>{
+    event.preventDefault()
+    const kind=$('type').value,raw=$('extraUrl').value.trim()
+    if(kind==='custom'&&(!$('extraName').value.trim()||(raw&&!safeUrl(raw)))){
+      const input=$(!$('extraName').value.trim()?'extraName':'extraUrl')
+      input.setCustomValidity(input.id==='extraName'?'Укажи название':'Нужна ссылка https://')
+      input.oninput=()=>input.setCustomValidity('')
+      input.reportValidity();return
+    }
+    const when=$('frequency').value
+    add(kind,false,{when:when==='once'?date:when,min:+$('minutes').value,
+      ...kind==='custom'?{title:$('extraName').value.trim(),url:safeUrl(raw),task:$('extraTask').value.trim()}:{} })
+    $('extraForm').reset();$('type').onchange();$('overview').click()
+  }
+  $('quick').innerHTML=list.filter(k=>!['custom','rest','lunch'].includes(k)).map(k=>'<button data-now="'+k+'">'+e(names[k])+'</button>').join('')
+  for(const b of $('quick').querySelectorAll('button'))b.onclick=()=>jumpKind(b.dataset.now)
+  const title=(k,t)=>'<p class="kicker">'+e(k)+'</p><h2>'+e(t)+'</h2>'
+  const noteField=(key,caption='На чём остановился и с чего продолжить')=>
+    '<label for="stopNote">'+e(caption)+'</label><textarea rows="2" id="stopNote" maxlength="1200" placeholder="Можно оставить пустым">'+e(ws.notes[key]||'')+'</textarea>'
+  function drawPC(){
+    const pc=data.pc[state.pc]
+    if(!pc){
+      $('stage').innerHTML=title('Все шаги отмечены','Три проекта пройдены')+p('Можно открыть предыдущий шаг в разделе практики на ПК.')+buttons(e,'doneBlock','Дальше')
+      return
+    }
+    const own=data.pc.filter(x=>x.group===pc.group)
+    let address=pc.link
+    const target=ws.links[pc.group]
+    if(target&&pc.step)address=pc.link+'#'+new URLSearchParams({project:target,mode:'guided',step:pc.step})
+    $('stage').innerHTML=title(pc.project+' · '+(own.indexOf(pc)+1)+' из '+own.length,pc.title)+p(pc.task)+
+      (pc.command?code(pc.command):'')+link(address,pc.step&&!target?'Выбрать проект в SQLka':'Открыть шаг в SQLka')+
+      (pc.step?fold('Настроить прямую ссылку на шаг',p('Открой этот проект в SQLka и вставь сюда адрес его страницы с номером проекта. Номер сохранится для остальных шагов.')+
+        '<input type="url" id="projectAddress" aria-label="Адрес открытого проекта" placeholder="https://sqlka.ru/projects#project=…"><button id="projectSave">Применить</button><p id="projectMessage" role="status"></p>'):'')+
+      '<div class="note"><b>Что проверить</b>'+e(pc.check)+'</div>'+
+      noteField('project:'+pc.group)+buttons(e,'taskDone','Проверил · завершить шаг')+
+      '<button class="tip" id="keepProject">На сегодня хватит · оставить этот шаг</button>'
+    watch('stopNote',ws.notes,'project:'+pc.group)
+    if($('projectSave'))$('projectSave').onclick=()=>{
+      try{
+        const url=new URL($('projectAddress').value), id=new URLSearchParams(url.hash.slice(1)).get('project')
+        if(url.origin!=='https://sqlka.ru'||!/^\/projects\/?$/.test(url.pathname)||!/^\d+$/.test(id))throw Error()
+        ws.links[pc.group]=id;save();render()
+      }catch{$('projectMessage').textContent='Нужна ссылка SQLka на открытый проект с #project= и его номером.'}
+    }
+    $('taskDone').onclick=()=>{finishProjectStep(state,data.pc.length);finish()}
+    $('keepProject').onclick=()=>finish()
+  }
+  function projects(){
+    const pc=data.pc[state.pc]
+    $('desk').querySelector('summary').textContent='Практика на ПК · '+ws.pcDone.length+' из '+data.pc.length
+    $('pcTask').innerHTML=p(pc?pc.project+' · '+pc.title:'Все шаги пройдены')+
+      '<label for="pcSelect">Продолжить с шага</label><select id="pcSelect">'+data.pc.map((x,i)=>
+      option(e,i,(ws.pcDone.includes(i)?'✓ ':'')+(i+1)+'. '+x.project+' · '+x.title)).join('')+'</select>'+
+      buttons(e,'pcStart','Открыть этот шаг')+p('Выбор меняет место продолжения на этом устройстве. Отметки в SQLka остаются прежними.')
+    $('pcSelect').selectedIndex=Math.min(state.pc,data.pc.length-1)
+    $('pcStart').onclick=()=>{state.pc=$('pcSelect').selectedIndex;jumpKind('pc')}
+  }
+
+  function lab(kind){
+    const labs=kind==='python'?data.labs:[...catalog().values()].filter(c=>c.id.startsWith('sql-')&&c.practice?.answer)
+    if(!labs.length){$('stage').innerHTML=title('Практика','Не удалось загрузить задания')+p('Нажми «Обновить темы» под занятием или пропусти этот шаг.')+buttons(e,'doneBlock','Дальше');return}
+    const pos=(ws.lab[kind]||0)%labs.length, c=labs[pos], q=c.practice||c
+    exercise={title:c.title,context:c.context,visual:q.visual,question:q.question,code:q.setup||q.example}
+    const draft='draft:'+c.id
+    $('stage').innerHTML=title(names[kind]+' · '+(pos+1)+' из '+labs.length,c.title)+
+      p(c.context)+(c.practice?p(q.setup):table(q.visual))+
+      (c.practice?fold('Открыть пример и исходные данные',code(q.example)):code(q.example))+
+      '<h3>'+e(q.question)+'</h3><textarea rows="5" id="tryCode" spellcheck="false" maxlength="4500" placeholder="Твоё решение" aria-label="Твоё решение">'+e(ws.notes[draft]||'')+'</textarea>'+
+      '<p class="footline">Черновик сохраняется. Сравни логику с образцом, код здесь не запускается.</p>'+
+      fold('Подсказка',p(q.hint))+fold('Сверить с решением',code(q.answer)+p(q.explanation))+
+      (kind==='python'?fold('На собеседовании',p(c.interview.question)+p(c.interview.answer)):'')+
+      buttons(e,'labDone','Сверил решение · дальше')+'<button class="tip" id="labKeep">Повторить в следующий раз</button>'
+    watch('tryCode',ws.notes,draft)
+    $('labDone').onclick=()=>{ws.lab[kind]=pos+1;finish()}
+    $('labKeep').onclick=()=>finish()
+  }
+  function mock(){
+    const subject=block.subject||'Базы данных'
+    const rounds=new Map(['Базы данных','SQL','Python'].flatMap(k=>[...interviewRounds(catalog(),k,data.labs)]))
+    const group='mock:'+block.key
+    $('stage').innerHTML=title('Мок · '+subject,'Ответь на вопросы')+
+      p('Открой бота, выбери тему «'+subject+'» и пройди один раунд. Сохрани здесь оценку и один вопрос, который вызвал трудности.')+
+      link(source().mock,'Перейти к боту в Telegram')+
+      fold('Потренироваться здесь без бота','<label for="round">Выбери подборку</label><select id="round">'+
+        [...rounds].map(([name,items])=>option(e,name,name+' · '+items.length)).join('')+'</select><div id="oral"></div>')+
+      '<label for="mockScore">Оценка бота из 10, если есть</label><input id="mockScore" placeholder="Например, 7" inputmode="decimal" maxlength="5" value="'+e(d.inputs[group]??'')+'">'+
+      '<label for="hard">Сложный вопрос или ошибка</label><textarea rows="3" maxlength="1100" id="hard">'+e(d.inputs[group+':hard']||'')+'</textarea>'+
+      buttons(e,'mockDone','Закончить тренировку')
+    const select=$('round')
+    select.value=rounds.has(ws.lab['set:'+subject])?ws.lab['set:'+subject]:subject
+    if(!select.value)select.selectedIndex=0
+    function showQuestion(){
+      const name=select.value, questions=rounds.get(name)
+      if(!questions){$('oral').textContent='Обнови темы справочника.';return}
+      const key='mock:'+name, index=(ws.lab[key]||0)%questions.length, q=questions[index]
+      const examples=(q.examples||[]).filter(x=>x.code).map(x=>code(x.code)+p(x.result||'')).join('')
+      $('oral').innerHTML='<p class="footline">Вопрос '+(index+1)+' из '+questions.length+' · ответь вслух</p>'+
+        p(q.question)+fold('Сверить ответ',p(q.answer)+(q.note?p(q.note):'')+examples)+
+        '<button id="nextOral">'+(index+1===questions.length?'Ещё раз с начала':'Следующий вопрос')+' →</button>'
+      $('nextOral').onclick=()=>{ws.lab[key]=(index+1)%questions.length;save();showQuestion()}
+    }
+    select.onchange=()=>{ws.lab['set:'+subject]=select.value;save();showQuestion()}
+    showQuestion()
+    watch('mockScore',d.inputs,group)
+    watch('hard',d.inputs,group+':hard')
+    $('mockDone').onclick=()=>{
+      const field=$('mockScore'), score=field.value.trim().replace(',','.')
+      if(score&&(!/^\d+(\.\d+)?$/.test(score)||+score>10)){
+        field.setCustomValidity('Укажи число от 0 до 10 или оставь поле пустым')
+        field.reportValidity();field.addEventListener('input',()=>field.setCustomValidity(''),{once:true});return
+      }
+      d.lastMock=group
+      finish()
+    }
+  }
+  function errors(){
+    const hard=d.inputs[d.lastMock+':hard']
+    const mistakes=(state.log[date]?.items||[]).filter(r=>r.mark<2).map(row=>{
+      const q=tasks.get(row.id)||catalog().get(row.id.slice(5))
+      return q?fold(q.title,p(q.question)+fold('Показать разбор',p(q.explain||q.answer))):''
+    }).filter(Boolean).slice(0,3)
+    $('stage').innerHTML=title('Работа над ошибками','Объясни одно решение')+
+      (hard?'<div class="note">'+e(hard)+'</div>':'')+
+      p(hard||mistakes.length?'Попробуй ответить ещё раз. Затем сравни с разбором и сформулируй одно правило своими словами.':'Пока ошибок нет. Объясни одно задание без подсказки. Измени одно число и проверь, что изменится в ответе.')+
+      mistakes.join('')+
+      '<label for="reflection">Что я упустил и как проверю себя</label><textarea id="reflection" rows="3" maxlength="1100">'+e(d.inputs['fix:'+block.key]||'')+'</textarea>'+
+      buttons(e,'doneBlock','Разбор готов')
+    watch('reflection',d.inputs,'fix:'+block.key)
+  }
+  function material(){
+    const k=block.kind, text=block.task||instructions[k]||'Открой материал и выполни один шаг.'
+    const address=block.url||source()[k]
+    $('stage').innerHTML=title(pause(k)?'Отдых':names[k],k==='mentor'?'Разбери один пример':block.title)+p(text)+
+      link(address,k==='mentor'?'Открыть курс ментора':'Открыть материал')+
+      (k==='mentor'?'<button id="nextChat" class="wide">Скопировать запрос следующей темы</button><p role="status" id="chatStatus"></p>':'')+
+      (pause(k)?'':noteField(k==='custom'?block.key:k))+
+      buttons(e,'doneBlock',pause(k)?'Я отдохнул · дальше':'Готово · дальше')
+    if($('stopNote'))watch('stopNote',ws.notes,k==='custom'?block.key:k)
+    if($('nextChat'))$('nextChat').onclick=()=>copyNext($('chatStatus'))
+  }
+  let audioLibrary
+  async function audio(kind){
+    const english=kind==='english'
+    const key='de-listen-v1'
+    const current=block
+    $('stage').innerHTML=title(names[kind],english?'Перескажи короткий фрагмент':'Выбери одну идею')+
+      p(english?'Послушай 2–3 минуты. Перескажи смысл двумя фразами. Сверь с субтитрами и запиши одно новое выражение.':'Прослушай предложенный отрывок. Сформулируй одну идею, которую можно проверить на практике.')+
+      '<div id="episode" role="status">Подбираю выпуск…</div>'+link('https://avaricej.github.io/DE-learn/listen/','Вся аудиотека')+
+      (english?link(source().english,'Мой ресурс для английского'):'')+noteField(kind,english?'Две фразы на английском':'Одна полезная идея')+buttons(e,'doneBlock','Закончить занятие')
+    watch('stopNote',ws.notes,kind)
+    const el=$('episode')
+    try{
+      audioLibrary??=await readLibrary()
+      if(current!==block||!el.isConnected)return
+      function played(){
+        try{
+          const items=JSON.parse(localStorage.getItem(key)||'[]')
+          return new Set([...(localStorage.getItem(key+'-initialized')?[]:[1,2,3,4,5]),...items])
+        }catch{return new Set()}
+      }
+      const seen=played()
+      const row=audioLibrary.find(r=>!seen.has(r[0])&&(!english||r[5]===3))
+      if(!row){el.textContent='В этой подборке всё прослушано. Для повторения открой аудиотеку.';return}
+      const [n,id,,,,,name,who,benefit,,range]=row
+      const at=range?range.split('–')[0].split(':').reduce((v,s)=>v*60+Number(s),0):0
+      el.innerHTML='<div class="note"><b>'+e(name)+'</b>'+e(who)+' · '+e(range||'Целиком')+p(benefit)+'</div>'+
+        link('https://www.youtube.com/watch?v='+encodeURIComponent(id)+(at?'&t='+at+'s':''),'Слушать на YouTube')+
+        '<button id="heard" class="quiet">Отметить выпуск прослушанным</button>'
+      $('heard').onclick=()=>{
+        const now=played();now.add(n)
+        try{localStorage.setItem(key,JSON.stringify([...now]));localStorage.setItem(key+'-initialized','1');$('heard').textContent='✓ Отмечено в аудиотеке';$('heard').disabled=true}
+        catch{$('heard').textContent='Нет доступа к хранилищу'}
+      }
+    }catch{if(el.isConnected)el.textContent='Подборку не удалось загрузить. Открой аудиотеку по ссылке.'}
+  }
+  function report(){
+    const done=plan.filter(x=>!pause(x.kind)&&d.done.includes(x.key))
+    const s=tally(state.log,date)
+    const skip=plan.filter(x=>!pause(x.kind)&&d.skip.includes(x.key))
+    $('stage').innerHTML=title('Итоги дня',!plan.length?'Свободный день':skip.length?'На сегодня всё':'План выполнен')+
+      '<div class="result"><b>Занятий завершено · '+done.length+'</b>'+
+      (s.total?'Ответов — '+s.total+' · самостоятельно — '+s.solo+' · с подсказкой — '+s.help+' · ошибок — '+s.miss:'Сегодня пока нет ответов с оценкой.')+'</div>'+
+      (skip.length?p('Можно вернуться к пропущенным шагам через план или продолжить завтра.'):'')+
+      buttons(e,'another','Выбрать ещё одно занятие')
+    $('another').onclick=()=>{$('shortcuts').open=true;$('shortcuts').scrollIntoView({block:'start'})}
+  }
+  function draw(){
+    exercise=null
+    if(!block)return report()
+    const k=block.kind
+    if(k==='pc')drawPC()
+    else if(['sql','python'].includes(k))lab(k)
+    else if(k==='mock')mock()
+    else if(k==='errors')errors()
+    else if(k==='english'||k==='audio')audio(k)
+    else if(k==='topic'||k==='drill'){
+      $('stage').innerHTML=title(names[k],catalog().size?'На сегодня всё повторили':'Справочник пока недоступен')+
+        p(catalog().size?'Следующие карточки появятся по мере повторения. Любую можно открыть вручную.':'Повтори загрузку в разделе «КУРС» или перейди к следующему шагу.')+buttons(e,'doneBlock','Дальше')
+    }else material()
+    if($('doneBlock'))$('doneBlock').onclick=()=>finish()
+  }
+  function summary(){
+    const body=$('historyBody')
+    const days=Object.keys(ws.days).sort().reverse().slice(0,7)
+    const notes=days.map(key=>{
+      const row=ws.days[key]
+      const inputs=Object.entries(row.inputs).filter(([,v])=>v&&v!=='started')
+      const list=inputs.map(([k,v])=>p((k.startsWith('fix:')?'Разбор':k.endsWith(':hard')?'Сложный вопрос':'Мок')+' · '+v)).join('')
+      return fold(key+' · шагов с перерывами — '+row.done.length,list)
+    }).join('')
+    const current=d.inputs[d.lastMock]
+    body.insertAdjacentHTML('beforeend',p('Проекты · '+ws.pcDone.length+' из '+data.pc.length+' шагов. '+(current?'Последний мок · '+current+' / 10.':''))+notes)
+  }
+  return {startDay,bar,closePanels,finish,lessonDone,draw,projects,summary,jumpKind,
+    dispose(){clearInterval(interval)},
+    get exercise(){return exercise},
+    get block(){return block},
+    get studying(){return block?.kind==='topic'||block?.kind==='drill'},
+    get progress(){return progress(d,plan)}}
+}

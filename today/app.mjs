@@ -1,5 +1,7 @@
-import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=2'
-import {catalog,hasQuiz,historyFor,fresh,recommend,begin,autoBegin,assess,validCourse} from './course.mjs?v=2'
+import {createGuide} from './guide.mjs?v=3'
+import {validWorkspace} from './day.mjs?v=3'
+import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
+import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
 const $=id=>document.getElementById(id)
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -16,7 +18,24 @@ const base64=data=>{
 const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0))
 let data,tasks,state,master,saveKey,salt,previous=null,blocked=false,ready=false,write=Promise.resolve(),pending=0
 let cards=new Map()
-const lesson=()=>state.course?.paused?null:state.course?.active
+let guide
+const lesson=()=>guide?.studying?state.course?.active:null
+function connect(){
+  guide?.dispose()
+  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,copyNext})
+}
+async function readLibrary(){
+  const response=await fetch('../listen/',{cache:'no-cache',signal:AbortSignal.timeout(8500)})
+  const encrypted=(await response.text()).match(/const payload\s*=\s*['"]([^'"]+)/)[1]
+  const html=await open(encrypted,true)
+  const serialized=html.split('const rows=')[1].split('const reviews=')[0].trim()
+  return JSON.parse(serialized.replace(/,\s*\]$/,']'))
+}
+async function copyNext(status){
+  $('nextTopic').click()
+  try{await navigator.clipboard.writeText($('prompt').value);status.textContent='Скопировано. Вставь в «КУРС» в Codex.'}
+  catch{$('ask').open=true;$('prompt').focus();$('prompt').select();status.textContent='Скопируй выделенное сообщение.'}
+}
 const stages=['read','question','result']
 async function loadCards(refresh=false){
   const controller=new AbortController()
@@ -35,10 +54,11 @@ function keyFor(salt) {
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},master,
     {name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 }
-async function open(text) {
+async function open(text,raw=false) {
   const pack=bytes(text)
   const salt=pack.slice(0,16), key=await keyFor(salt)
   const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:pack.subarray(16,28)},key,pack.subarray(28))
+  if(raw)return decoder.decode(clear)
   return {key,salt,value:JSON.parse(decoder.decode(clear))}
 }
 async function packProgress(text) {
@@ -54,7 +74,7 @@ function validate(s) {
       !Number.isInteger(s.pc) || s.pc<0 || s.pc>data.pc.length || !Number.isInteger(s.sessions) || s.sessions<0 ||
       !Number.isInteger(r.index) || !data.lessons[r.index] || !Number.isInteger(r.pos) || r.pos<0 || r.pos>5 ||
       !!r.finished!==(r.pos===5) || !Array.isArray(r.answers) || ![r.pos,r.pos+1].includes(r.answers.length) ||
-      !s.log || !s.due || !validCourse(s.course) || !Object.keys(s.due).every(id=>tasks.has(id)) ||
+      !s.log || !s.due || !validWorkspace(s.workspace) || !validCourse(s.course) || !Object.keys(s.due).every(id=>tasks.has(id)) ||
       !Object.values(s.log).every(v=>[v.solo,v.help,v.miss].every(Number.isSafeInteger) && Array.isArray(v.items)
         && v.items.every(x=>(tasks.has(x.id)||(x.id?.startsWith('card:')&&typeof x.title==='string'))&&[0,1,2].includes(x.mark)))) throw Error('format')
 }
@@ -108,7 +128,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=1',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=3',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
@@ -119,7 +139,7 @@ $('gate').onsubmit=async event=>{
     phase='start'
     tasks=bank(data)
     await Promise.all([loadCards(),initProgress()])
-    if(autoBegin(cards,state,localDate()))save()
+    connect()
     render()
     $('gate').hidden=true
     $('school').hidden=false
@@ -138,7 +158,7 @@ window.addEventListener('storage',e=>{
 function checkDate(){
   if(!ready || $('date').dateTime===localDate())return
   const created=prepare(data,state,localDate())
-  if(autoBegin(cards,state,localDate())||created)save()
+  if(created)save()
   render()
 }
 window.addEventListener('focus',checkDate)
@@ -151,15 +171,18 @@ function table(rows){
 function statusPanel(){
   const today=localDate(), now=new Date(), stats=tally(state.log,today)
   const current=state.current, active=lesson()
-  const done=active?stages.indexOf(active.step)+(active.step==='result'?1:0):current.answers.length
-  const length=active?3:current.ids.length
+  const routine=!active&&guide.block?.kind!=='quiz'
+  const [blocks,count]=guide.progress
+  const done=routine?blocks:active?stages.indexOf(active.step)+(active.step==='result'?1:0):current.answers.length
+  const length=routine?count:active?3:current.ids.length
   $('date').dateTime=today
   $('date').textContent=now.toLocaleDateString('ru',{weekday:'short',day:'numeric',month:'long'})
-  $('progress').textContent=active?['КУРС · 1/3 · Разбор','КУРС · 2/3 · Вопрос','КУРС · 3/3 · Итог'][stages.indexOf(active.step)]:
+  $('progress').textContent=routine?'Шагов · '+blocks+' / '+count:active?['КУРС · 1/3 · Разбор','КУРС · 2/3 · Вопрос','КУРС · 3/3 · Итог'][stages.indexOf(active.step)]:
     'Выполнено '+done+' из '+length
   $('grade').textContent=stats.total?'За день · '+fmt(stats.score)+' / 10':'Оценка · — / 10'
   $('track').setAttribute('aria-valuenow',done)
-  $('track').setAttribute('aria-valuemax',length)
+  $('track').hidden=!length
+  $('track').setAttribute('aria-valuemax',length||1)
   $('track').innerHTML=Array.from({length},(_,i)=>'<span class="'+(i<done?'done':i===done?'now':'')+'"></span>').join('')
 }
 function showHistory(){
@@ -213,7 +236,7 @@ function action(q,a) {
   const answer=a.mark?'':(q.parts?'<b>Верная последовательность</b>'+code(q.parts.join('\n')):'<p>Правильный ответ — '+escape(right)+'.</p>')
   const end=state.current.pos===state.current.ids.length-1
   return '<div id="feedback" role="status" class="feedback '+(a.mark?'good':'warm')+'"><b>'+
-    ['Вернёмся к этому вопросу','Верно с подсказкой · 5/10','Самостоятельно · 10/10'][a.mark]+'</b>'+answer+
+    (a.repeat?(a.mark?'Верно':'Разберём ошибку')+' · повтор без баллов':['Вернёмся к этому вопросу','Верно с подсказкой · 5/10','Самостоятельно · 10/10'][a.mark])+'</b>'+answer+
     '<p>'+escape(q.explain)+'</p></div>'+primary('next',end?'Посмотреть итог':'Дальше')+support(q)
 }
 function submit(value) {
@@ -273,13 +296,10 @@ function showEnd(){
     (s.total?'Самостоятельно — '+s.solo+' · С подсказкой — '+s.help+' · Ошибок — '+s.miss:'Ответы за прошлые дни хранятся в истории.')+'</div>'+
     (revisit.length?'<details class="help"><summary>Повторим позже · '+revisit.length+'</summary>'+
       revisit.map(id=>{const q=tasks.get(id); return '<p><b>'+escape(q.title)+'</b></p><p>'+escape(q.explain)+'</p>'}).join('')+'</details>':'')+
-    '<p>Следующая практика — «'+escape(next.title)+'». Завтра при входе откроется новое занятие.</p>'+
-    (state.pc<data.pc.length?'<h3>Если остались силы</h3>'+primary('deskLink','Перейти к практике на ПК'):'')+
-    '<button class="tip" id="extra">Ещё одно занятие сегодня</button>'
-  if($('deskLink'))$('deskLink').onclick=()=>{
-    $('desk').open=true
-    $('desk').scrollIntoView({block:'start'})
-  }
+    '<p>Следующая практика — «'+escape(next.title)+'».</p>'+
+    primary('toPlan','Дальше по плану')+
+    '<button class="tip" id="extra">Ещё пять заданий</button>'
+  $('toPlan').onclick=()=>guide.finish()
   $('extra').onclick=()=>{
     state.current=null;prepare(data,state,localDate());save();render(true)
   }
@@ -289,22 +309,12 @@ function startTopic(card){
   if(old&&old.card.id!==card.id&&old.step!=='result'&&
     !window.confirm('Перейти к другой теме? Незаконченный разбор начнётся заново. Ответы и пять заданий на день сохранятся.'))return
   begin(state,card,localDate())
-  save();render(true)
-}
-function returnToDay(){
-  const course=state.course
-  if(course.active.step==='result')delete course.active
-  else course.paused=true
-  course.offered=localDate()
-  save();render(true)
+  if(!guide.studying)guide.jumpKind('topic')
+  else{save();render(true)}
 }
 function showCatalog(){
-  const active=lesson(), pending=state.course?.active?.card, additions=fresh(cards,state)
-  const next=pending||recommend(cards,state,localDate()), switcher=$('switch')
-  switcher.hidden=!(active||next)
-  switcher.textContent=active?(state.current.finished?'К итогам дня':'К пяти заданиям на день'):
-    (pending?'КУРС · продолжить разбор':additions.length?'КУРС · новая тема':'КУРС · '+(next?.title||''))
-  switcher.onclick=active?returnToDay:()=>startTopic(next)
+  const pending=state.course?.active?.card, additions=fresh(cards,state)
+  const next=pending||recommend(cards,state,localDate())
   $('topics').querySelector('summary').textContent=!cards.size?'КУРС · загрузить темы':
     'КУРС · все темы ('+cards.size+')'+(additions.length?' · новых '+additions.length:'')
   const chosen=next?.id
@@ -319,13 +329,14 @@ $('refresh').onclick=async()=>{
   $('sync').textContent='Проверяю справочник…'
   await loadCards(true)
   $('refresh').disabled=false
-  if(autoBegin(cards,state,localDate())){save();render(true)}
+  if(guide.studying&&!lesson())render(true)
   else showCatalog()
 }
 
 function preparePrompt(){
   const active=lesson()
-  const q=active?.card||(state.current.finished?data.pc[state.pc]:currentTask(state,tasks))
+  const q=active?.card||(guide.block?.kind==='pc'?data.pc[state.pc]:guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
+    ['sql','python'].includes(guide.block?.kind)?guide.exercise:null)
   const tableText=Array.isArray(q?.visual)?q.visual.map(row=>row.join(' | ')).join('\n'):''
   const help=q?['Я в DE-learn на шаге «'+q.title+'».',q.context,tableText,q.code,q.question||q.task,
     q.parts?orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n'):'',
@@ -340,7 +351,7 @@ function preparePrompt(){
   $('intent').hidden=!q
   $('helpHere').onclick=()=>choose(false)
   $('nextTopic').onclick=()=>choose(true)
-  choose(!q||(!active&&!!state.current.finished))
+  choose(!q)
 }
 $('copy').onclick=async()=>{
   try{
@@ -388,7 +399,7 @@ function studyNotes(c){
 function showLesson(){
   const a=lesson(), c=a.card, quiz=hasQuiz(c)
   const show=html=>$('stage').innerHTML='<p class="kicker">'+
-    (a.review?'Повторение':'Тема справочника')+'</p><h2>'+escape(c.title)+'</h2>'+html
+    (a.review||guide.block?.kind==='drill'?'Повторение':'Тема справочника')+'</p><h2>'+escape(c.title)+'</h2>'+html
   if(a.step==='read'){
     show(theory(c)+primary('toQuestion','Проверить себя'))
     $('toQuestion').onclick=()=>{a.step='question';save();render(true)}
@@ -402,8 +413,8 @@ function showLesson(){
       '<div class="feedback '+(a.mark?'good':'warm')+'"><b>'+mark+'</b>'+paragraph(c.answer)+'</div>'+
       (a.first&&a.mark<2?'<p class="footline">Тема попадёт в очередь на повторение завтра.</p>':'')+
       fold('Открыть разбор со схемой',theory(c))+studyNotes(c)+
-      primary('backToDay',state.current.finished?'Вернуться к итогу дня':state.current.answers.length?'Продолжить занятие':'Дальше · 5 заданий на день'))
-    $('backToDay').onclick=returnToDay
+      primary('backToDay',guide.block.kind==='drill'?'Дальше':'Дальше по плану'))
+    $('backToDay').onclick=()=>guide.lessonDone()
     return
   }
   const repeat=historyFor(state,c)?.attempt===localDate()
@@ -433,15 +444,21 @@ function showLesson(){
 }
 
 function render(goTop=false){
+  guide.startDay()
+  guide.bar()
   statusPanel()
   if(lesson())showLesson()
+  else if(guide.block?.kind!=='quiz')guide.draw()
   else if(state.current.finished)showEnd()
   else showTask()
   showCatalog()
   preparePrompt()
   showHistory()
-  showPC()
+  guide.summary()
+  guide.projects()
   if(goTop){
+    guide.closePanels()
+    $('shortcuts').open=false
     $('topics').open=false
     $('ask').open=false
     $('desk').open=false
@@ -451,28 +468,6 @@ function render(goTop=false){
     $('stage').querySelector('h2').tabIndex=-1
     $('stage').querySelector('h2').focus({preventScroll:true})
   }
-}
-
-function showPC(){
-  const pc=data.pc[state.pc]
-  $('desk').querySelector('summary').textContent='Практика на ПК · '+state.pc+' из '+data.pc.length
-  $('pcTask').innerHTML=(pc?
-    '<div class="kicker">Отдельно от оценки · шаг '+(state.pc+1)+'</div><h3>'+escape(pc.title)+'</h3>'+
-    '<p>'+escape(pc.task)+'</p>'+(pc.command?code(pc.command):'')+
-    '<div class="note"><b>Что проверить</b>'+escape(pc.check)+'</div>'+
-    '<a href="'+escape(pc.link)+'" target="_blank" rel="noopener noreferrer">Открыть этот шаг в SQLka ↗</a>'+
-    '<p class="footline">Задание выполняется в учебной папке на компьютере. Здесь ты сам отмечаешь результат. Это не меняет отметки в SQLka.</p>'+
-    '<button id="pcDone" class="primary">Проверил, готово</button>':
-    '<p>Все шаги на ПК отмечены. Сохрани свой код и инструкцию по запуску.</p>')+
-    (state.pc?'<button id="goBack" class="quiet">↶ Вернуться на предыдущий шаг</button>':'')
-  const move=change=>{
-    state.pc+=change;save();showPC()
-    preparePrompt()
-    if(state.current.finished&&!lesson())showEnd()
-    $('desk').scrollIntoView({block:'start'})
-  }
-  if($('pcDone'))$('pcDone').onclick=()=>move(1)
-  if($('goBack'))$('goBack').onclick=()=>move(-1)
 }
 
 $('export').onclick=async()=>{
@@ -503,7 +498,7 @@ $('restore').onchange=async event=>{
     blocked=false
     $('warning').hidden=true
     prepare(data,state,localDate())
-    autoBegin(cards,state,localDate())
+    connect()
     save()
     render(true)
   }catch{

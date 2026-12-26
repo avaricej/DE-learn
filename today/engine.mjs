@@ -17,7 +17,8 @@ export function bank(data) {
 // Keep the daily queue short. A missed item gets priority on its next due day.
 // Reserve a slot for unseen questions so hard items cannot lock the learner out.
 function reviewIds(data, state, date, todayIds) {
-  const available = data.reviews.map(q=>q.id)
+  const today=new Set(state.log[date]?.items.map(r=>r.id))
+  const available = data.reviews.map(q=>q.id).filter(id=>!today.has(id))
   const newIds = available.filter(id=>!state.due[id])
   const ready = Object.keys(state.due).filter(id => !todayIds.includes(id) && state.due[id].date <= date)
   const order = (a,b) => state.due[a].date.localeCompare(state.due[b].date)
@@ -26,7 +27,7 @@ function reviewIds(data, state, date, todayIds) {
   const fallback = available.filter(id=>state.due[id]).sort(order)
   const list = errors.length ? [errors[0], ...newIds.slice(0,1), ...errors.slice(1), ...others, ...newIds]
     : [...others.slice(0,1), ...newIds, ...others.slice(1)]
-  return [...new Set([...list,...fallback])].slice(0,2)
+  return [...new Set([...list,...fallback,...data.reviews.map(q=>q.id)])].slice(0,2)
 }
 
 export function prepare(data, state, date) {
@@ -59,9 +60,12 @@ export function record(state,tasks,date,value) {
   if (q.answer!=null && !String(value).trim()) return false
   const correct = isRight(q,value)
   const mark = correct ? (run.hint?1:2) : 0
-  run.answers.push({value, mark, date, hint:run.hint})
-  logMark(state,date,{id:q.id,mark})
-  state.due[q.id]=nextReview(date,mark,state.due[q.id])
+  const repeat=state.log[date]?.items.some(r=>r.id===q.id)||false
+  run.answers.push({value, mark, date, hint:run.hint,repeat})
+  if(!repeat){
+    logMark(state,date,{id:q.id,mark})
+    state.due[q.id]=nextReview(date,mark,state.due[q.id])
+  }
   run.draft=null
   return true
 }
