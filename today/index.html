@@ -7,14 +7,14 @@
   <meta name="referrer" content="no-referrer">
   <title>Сегодня · DE-learn</title>
   <link rel="stylesheet" href="style.css?v=3">
-  <script type="module" src="app.mjs?v=3"></script>
+  <script type="module" src="app.mjs?v=4"></script>
 </head>
 <body>
   <main>
     <nav><a href="../" class="back">← DE-learn</a><button class="quiet" id="lock" hidden>Закрыть</button></nav>
     <form id="gate" class="paper">
       <div class="keymark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="13" width="20" height="15" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v4"/></svg></div>
-      <h1>Сегодня</h1><p>Твой план на день, по одному шагу за раз. Продолжишь с места остановки в этом браузере.</p>
+      <h1>Сегодня</h1><p>Один шаг за раз. После входа можно связать телефон и ПК.</p>
       <label for="secret">Пароль</label>
       <input id="secret" type="password" name="password" autocomplete="current-password" required autofocus>
       <button class="primary" type="submit">Открыть занятие <span aria-hidden="true">→</span></button>
@@ -29,6 +29,7 @@
         <div class="flex"><button class="switch" id="overview" aria-controls="overviewBody" aria-expanded="false">План на день</button>
         <button class="switch" id="settingsLink">Настроить</button></div>
       </section>
+      <div id="deviceSync"></div>
       <p id="warning" role="alert" hidden></p>
       <section id="overviewBody" class="paper" hidden></section>
       <section id="settings" class="paper" hidden>
@@ -96,7 +97,8 @@
           <p>После ошибки или подсказки вопрос попадает в очередь на завтра. После самостоятельного ответа интервал до постановки в очередь растёт от 1 до 3, 7, 14 и 30 дней. Пропущенные дни отрабатывать не нужно.</p>
           <p>Оценка за день учитывает первые ответы. Верно без подсказки — 10 баллов, с подсказкой — 5, ошибка — 0. Берём среднее по отвеченным вопросам за сегодня. Пауза и работа на ПК на баллы не влияют.</p>
           <p>Сайт проверяет варианты, числа и порядок фрагментов. Код на странице не запускается. Ответы и подсказки подготовлены заранее. После завершения маршрута знакомые темы возвращаются для практики.</p>
-          <p>Для продолжения с другого устройства сохрани зашифрованный файл, перенеси его и открой здесь. При загрузке сохранение из файла заменит прогресс в этом браузере.</p>
+          <p>Для автоматического переноса открой «Синхронизация» под планом. Подключи сначала устройство с основным прогрессом, затем второе. Дождись отметки «Готово» перед переходом. Если версии отличаются, можно выбрать основную и скачать свою перед заменой.</p>
+          <p>Резервный вариант — сохранить зашифрованный файл и открыть его на другом устройстве. При загрузке файл заменит прогресс «Сегодня» и при включённой синхронизации изменение отправится на сервер.</p>
           <div class="backup"><button id="export">Сохранить файл</button><button id="import">Загрузить файл</button></div>
           <input type="file" id="restore" accept=".json,application/json" hidden>
           <p id="backupMsg" role="status"></p>

@@ -6,6 +6,8 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
   ['/cards.json', ['cards.json', 'application/json']],
+  ['/cloud.mjs', ['cloud.mjs','text/javascript']],
+  ['/cloud-store.mjs', ['cloud-store.mjs','text/javascript']],
   ['/today/', ['today/index.html', 'text/html']],
   ['/today/index.html', ['today/index.html', 'text/html']],
   ['/today/style.css', ['today/style.css', 'text/css']],

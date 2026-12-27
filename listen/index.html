@@ -44,11 +44,11 @@
       button.disabled = true
       button.textContent = 'Открываю…'
       output.textContent = ''
-      let html
+      let html,base
       try {
         const data = Uint8Array.from(atob(payload), c => c.charCodeAt(0))
         const subtle = crypto.subtle
-        const base = await subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey'])
+        base = await subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey'])
         const key = await subtle.deriveKey(
           { name:'PBKDF2', salt:data.slice(0,16), iterations:600000, hash:'SHA-256' },
           base, { name:'AES-GCM', length:256 }, false, ['decrypt']
@@ -71,6 +71,7 @@
       const script = document.createElement('script')
       script.textContent = list.querySelector('script').textContent
       document.body.append(script)
+      import('../cloud.mjs?v=1').then(m=>m.otherPage(base,'listen')).catch(()=>{})
       window.scrollTo(0,0)
     }
   </script>

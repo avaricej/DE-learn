@@ -1,4 +1,4 @@
-import {createGuide} from './guide.mjs?v=3'
+import {createGuide} from './guide.mjs?v=4'
 import {validWorkspace} from './day.mjs?v=3'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
@@ -19,6 +19,7 @@ const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0))
 let data,tasks,state,master,saveKey,salt,previous=null,blocked=false,ready=false,write=Promise.resolve(),pending=0
 let cards=new Map()
 let guide
+let lastSnapshot
 const lesson=()=>guide?.studying?state.course?.active:null
 function connect(){
   guide?.dispose()
@@ -87,6 +88,8 @@ function warn(text) {
 function save() {
   if(blocked) return
   const snapshot=JSON.stringify(state)
+  if(snapshot===lastSnapshot)return
+  lastSnapshot=snapshot
   $('persistence').textContent='Сохраняю…'
   pending++
   write=write.then(async()=>{
@@ -98,6 +101,7 @@ function save() {
     }
     localStorage.setItem(storage,sealed)
     previous=sealed
+    dispatchEvent(new CustomEvent('de-saved',{detail:'today'}))
   }).catch(()=>warn('Не удалось записать прогресс. Сохрани файл в разделе «Как это работает».'))
     .finally(()=>{if(!--pending && !blocked)$('persistence').textContent='Сохранено в этом браузере'})
 }
@@ -109,6 +113,7 @@ async function initProgress(){
       const opened=await open(previous)
       validate(opened.value)
       state=opened.value;saveKey=opened.key;salt=opened.salt
+      lastSnapshot=JSON.stringify(state)
     } catch {
       warn('Старое сохранение не открылось. Оно не перезаписано. Можно восстановить данные из своего файла.')
     }
@@ -118,8 +123,43 @@ async function initProgress(){
     saveKey=await keyFor(salt)
     state=blank()
   }
+}
+async function syncProgress(){
+  if(!blocked){
+    try{
+      const {mountSync}=await import('../cloud.mjs?v=1')
+      await mountSync({master,section:'today',host:$('deviceSync'),today:{
+        ready:()=>!blocked&&!pending&&localStorage.getItem(storage)===previous,
+        prepare:async raw=>{
+          const opened=await open(raw)
+          validate(opened.value)
+          const s=opened.value
+          const description='тем с ответом '+Object.keys(s.course?.history||{}).length+', тренировок '+s.sessions
+          return {description,apply(){
+            localStorage.setItem(storage,raw)
+            previous=raw
+            state=s;saveKey=opened.key;salt=opened.salt
+            lastSnapshot=JSON.stringify(state)
+            if(ready){
+              prepare(data,state,localDate())
+              connect()
+              render(true)
+              save()
+            }
+          }}
+        },
+        refresh(scope){
+          if(ready&&scope==='calendar'&&state.workspace?.mode==='calendar'){
+            state.workspace.week=Number(localStorage.getItem('scheduleMode'))
+            render()
+          }
+          if(ready&&scope==='listen'&&['audio','english'].includes(guide.block?.kind))guide.draw()
+        }
+      }})
+    }catch{$('deviceSync').textContent='Синхронизация недоступна. Продолжай на этом устройстве.'}
+  }
   if(prepare(data,state,localDate()))save()
-  else $('persistence').textContent='Сохранено в этом браузере'
+  else if(!blocked)$('persistence').textContent='Сохранено в этом браузере'
 }
 $('gate').onsubmit=async event=>{
   event.preventDefault()
@@ -139,6 +179,9 @@ $('gate').onsubmit=async event=>{
     phase='start'
     tasks=bank(data)
     await Promise.all([loadCards(),initProgress()])
+    if(!blocked)$('gateMsg').textContent='Открываю сохранение…'
+    await syncProgress()
+    $('gateMsg').textContent=''
     connect()
     render()
     $('gate').hidden=true
@@ -491,10 +534,11 @@ $('restore').onchange=async event=>{
     const input=JSON.parse(await file.text())
     const incoming=(await open(input.deToday)).value
     validate(incoming)
-    if(!window.confirm('В файле завершено занятий — '+incoming.sessions+'. Заменить текущий прогресс в этом браузере?'))return
+    if(!window.confirm('В файле завершено занятий — '+incoming.sessions+'. Заменить прогресс? При включённой синхронизации изменение отправится на сервер.'))return
     await write
     previous=localStorage.getItem(storage)
     state=incoming
+    lastSnapshot=null
     blocked=false
     $('warning').hidden=true
     prepare(data,state,localDate())

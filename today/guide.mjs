@@ -204,7 +204,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
   }
   $('week').onchange=()=>{
     ws.week=$('week').selectedIndex
-    try{localStorage.setItem('scheduleMode',ws.week)}catch{}
+    try{localStorage.setItem('scheduleMode',ws.week);dispatchEvent(new CustomEvent('de-saved',{detail:'calendar'}))}catch{}
     d.focus=null;d.timer=null;save();render()
   }
   $('extraForm').onsubmit=event=>{
@@ -377,7 +377,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
         '<button id="heard" class="quiet">Отметить выпуск прослушанным</button>'
       $('heard').onclick=()=>{
         const now=played();now.add(n)
-        try{localStorage.setItem(key,JSON.stringify([...now]));localStorage.setItem(key+'-initialized','1');$('heard').textContent='✓ Отмечено в аудиотеке';$('heard').disabled=true}
+        try{localStorage.setItem(key,JSON.stringify([...now]));localStorage.setItem(key+'-initialized','1');dispatchEvent(new CustomEvent('de-saved',{detail:'listen'}));$('heard').textContent='✓ Отмечено в аудиотеке';$('heard').disabled=true}
         catch{$('heard').textContent='Нет доступа к хранилищу'}
       }
     }catch{if(el.isConnected)el.textContent='Подборку не удалось загрузить. Открой аудиотеку по ссылке.'}

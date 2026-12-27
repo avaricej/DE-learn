@@ -1,0 +1,6 @@
+# DE-learn private progress
+sync.sqlka.ru {
+    reverse_proxy de-learn-sync:8787 {
+        header_up -Cookie
+    }
+}

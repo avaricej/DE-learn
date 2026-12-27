@@ -21,7 +21,7 @@ async function unlock(password) {
     name:'PBKDF2', salt:bytes.slice(0,16), iterations:600000, hash:'SHA-256'
   }, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
   const clear = await subtle.decrypt({name:'AES-GCM', iv:bytes.slice(16,28)}, key, bytes.slice(28));
-  return JSON.parse(new TextDecoder().decode(clear));
+  return {content:JSON.parse(new TextDecoder().decode(clear)),base};
 }
 
 $('gate').onsubmit = async event => {
@@ -48,7 +48,8 @@ $('gate').onsubmit = async event => {
   gate.reset();
   gate.hidden = true;
   $('actions').hidden = $('course').hidden = false;
-  start(course);
+  const redraw=start(course.content);
+  import('../cloud.mjs?v=1').then(m=>m.otherPage(course.base,'business',redraw)).catch(()=>{});
 };
 
 function exercise(item) {
@@ -120,7 +121,11 @@ function start({cards, weeks, date}) {
   } catch { $('storage').hidden = false; }
   function save() {
     try {
-      localStorage.setItem(key,JSON.stringify({done:[...done], current}));
+      const raw=JSON.stringify({done:[...done],current});
+      if(localStorage.getItem(key)!==raw){
+        localStorage.setItem(key,raw);
+        dispatchEvent(new CustomEvent('de-saved',{detail:'business'}));
+      }
       $('storage').hidden = true;
     } catch { $('storage').hidden = false; }
   }
@@ -262,4 +267,13 @@ function start({cards, weeks, date}) {
     render();
   };
   render();
+  return raw=>{
+    const state=JSON.parse(raw);
+    done.clear();
+    state.done.filter(id=>index.has(id)).forEach(id=>done.add(id));
+    current=state.current;
+    showAll=done.has(current);
+    format.value='any';
+    render();
+  };
 }
