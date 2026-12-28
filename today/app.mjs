@@ -1,5 +1,5 @@
-import {createGuide} from './guide.mjs?v=4'
-import {validWorkspace} from './day.mjs?v=3'
+import {createGuide} from './guide.mjs?v=5'
+import {coursePrompt,validWorkspace} from './day.mjs?v=4'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -23,7 +23,7 @@ let lastSnapshot
 const lesson=()=>guide?.studying?state.course?.active:null
 function connect(){
   guide?.dispose()
-  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,copyNext})
+  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary})
 }
 async function readLibrary(){
   const response=await fetch('../listen/',{cache:'no-cache',signal:AbortSignal.timeout(8500)})
@@ -31,11 +31,6 @@ async function readLibrary(){
   const html=await open(encrypted,true)
   const serialized=html.split('const rows=')[1].split('const reviews=')[0].trim()
   return JSON.parse(serialized.replace(/,\s*\]$/,']'))
-}
-async function copyNext(status){
-  $('nextTopic').click()
-  try{await navigator.clipboard.writeText($('prompt').value);status.textContent='Скопировано. Вставь в «КУРС» в Codex.'}
-  catch{$('ask').open=true;$('prompt').focus();$('prompt').select();status.textContent='Скопируй выделенное сообщение.'}
 }
 const stages=['read','question','result']
 async function loadCards(refresh=false){
@@ -393,9 +388,10 @@ function preparePrompt(){
   const help=q?['Я в DE-learn на шаге «'+q.title+'».',q.context,tableText,q.code,q.question||q.task,
     q.parts?orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n'):'',
     'Объясни это на том же примере маленькими шагами. Покажи схему или одну строку до и после. Дай одну подсказку без готового решения и задай один вопрос. Дождись моего ответа.'].filter(Boolean).join('\n\n'):''
-  const next='Продолжим с того места, где остановились в этом чате. Выбери одну следующую тему курса. Свяжи её с прошлым примером, покажи схему и короткий конспект по цветам. Дай одно задание и дождись моего ответа. Когда разберём решение, подготовь карточку для DE-learn по AGENTS.md с вопросом, подсказкой, объяснением и тремя вариантами для автопроверки в «Сегодня». Перед публикацией покажи мне результат.'
+  const topic=$('mentorTopic')
+  $('prompt').placeholder=topic?'Сначала впиши тему в блоке «Курс ментора».':''
   const choose=isNext=>{
-    $('prompt').value=isNext?next:help
+    $('prompt').value=isNext?coursePrompt(topic?.value):help
     $('helpHere').setAttribute('aria-pressed',!isNext)
     $('nextTopic').setAttribute('aria-pressed',isNext)
     $('copied').textContent=''
@@ -403,18 +399,39 @@ function preparePrompt(){
   $('intent').hidden=!q
   $('helpHere').onclick=()=>choose(false)
   $('nextTopic').onclick=()=>choose(true)
+  if(topic){
+    topic.addEventListener('input',()=>{
+      $('chatStatus').textContent=''
+      choose(true)
+    })
+    $('mentorRequest').onsubmit=event=>{
+      event.preventDefault()
+      choose(true)
+      copyPrompt($('chatStatus'))
+    }
+  }
   choose(!q)
 }
-$('copy').onclick=async()=>{
+async function copyPrompt(status){
+  const field=$('prompt'), text=field.value
+  status.textContent=''
+  if(!text&&$('mentorTopic')){
+    $('chatStatus').textContent='Впиши название темы, например «Витрины данных».'
+    $('mentorTopic').focus()
+    return
+  }
   try{
-    await navigator.clipboard.writeText($('prompt').value)
-    $('copied').textContent='Скопировано. Вставь в чат «КУРС».'
+    await navigator.clipboard.writeText(text)
+    if(field.value===text)status.textContent='Запрос скопирован. Вставь его в чат «КУРС» в Codex.'
   }catch{
-    $('prompt').focus()
-    $('prompt').select()
-    $('copied').textContent='Выделил текст. Скопируй его вручную.'
+    if(field.value!==text)return
+    $('ask').open=true
+    field.focus()
+    field.select()
+    $('copied').textContent='Скопируй выделенный текст вручную и вставь в чат «КУРС».'
   }
 }
+$('copy').onclick=()=>copyPrompt($('copied'))
 
 const fold=(name,content)=>content?'<details class="help"><summary>'+escape(name)+'</summary>'+content+'</details>':''
 const paragraph=s=>s?'<p>'+escape(s)+'</p>':''

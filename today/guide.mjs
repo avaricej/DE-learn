@@ -1,4 +1,4 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,finishProjectStep,interviewRounds} from './day.mjs?v=3'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,finishProjectStep,interviewRounds} from './day.mjs?v=4'
 import {localDate,tally,prepare} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
 
@@ -8,7 +8,7 @@ const chooseWeek=()=>{
   try{return ['0','1','2','3'].includes(localStorage.getItem('scheduleMode'))?+localStorage.getItem('scheduleMode'):2}catch{return 2}
 }
 const instructions={
-  mentor:'Открой следующий урок в программе ментора. Прочитай один пример и назови, что поменялось в данных. Если непонятно, отправь готовое сообщение в «КУРС». В конце запиши один вывод или место остановки.',
+  mentor:'Открой урок ментора и впиши название темы ниже. Скопируй запрос и вставь его в чат «КУРС» в Codex. После разбора вернись сюда и отметь, на чём остановился.',
   hse:'Открой ближайшее задание или экзаменационный вопрос. Сделай один пункт. В конце запиши, что осталось сдать.',
   search:'Сохрани 2 подходящие вакансии. Для каждой выпиши один навык, который уже есть, и один, который нужно проверить.',
   apply:'Выбери одну вакансию. Сверь требования со своим опытом, адаптируй резюме и запиши результат отклика.',
@@ -23,7 +23,7 @@ const linkLabels={mentor:'Материалы ментора',mock:'Telegram-бо
 const option=(e,v,l)=>'<option value="'+e(v)+'">'+e(l)+'</option>'
 const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' →</button>'
 
-export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,copyNext}){
+export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary}){
   let date,ws,d,plan,block,interval,exercise
   const source=()=>({...data.links,...ws.links})
   const link=(url,label)=>safeUrl(url)?'<a class="out" href="'+e(safeUrl(url))+'" target="_blank" rel="noopener noreferrer">'+e(label)+' ↗</a>':''
@@ -339,13 +339,17 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
   function material(){
     const k=block.kind, text=block.task||instructions[k]||'Открой материал и выполни один шаг.'
     const address=block.url||source()[k]
-    $('stage').innerHTML=title(pause(k)?'Отдых':names[k],k==='mentor'?'Разбери один пример':block.title)+p(text)+
+    const topicKey='mentor:'+block.key
+    $('stage').innerHTML=title(pause(k)?'Отдых':names[k],k==='mentor'?'Разбери одну тему':block.title)+p(text)+
       link(address,k==='mentor'?'Открыть курс ментора':'Открыть материал')+
-      (k==='mentor'?'<button id="nextChat" class="wide">Скопировать запрос следующей темы</button><p role="status" id="chatStatus"></p>':'')+
+      (k==='mentor'?'<form id="mentorRequest"><label for="mentorTopic">Какую тему открыл у ментора?</label>'+
+        '<input id="mentorTopic" placeholder="Например, витрины данных" aria-describedby="chatStatus" value="'+e(d.inputs[topicKey]||'')+'">'+
+        '<button type="submit" class="wide">Скопировать запрос на разбор этой темы</button>'+
+        '<p role="status" id="chatStatus"></p></form>':'')+
       (pause(k)?'':noteField(k==='custom'?block.key:k))+
       buttons(e,'doneBlock',pause(k)?'Я отдохнул · дальше':'Готово · дальше')
     if($('stopNote'))watch('stopNote',ws.notes,k==='custom'?block.key:k)
-    if($('nextChat'))$('nextChat').onclick=()=>copyNext($('chatStatus'))
+    if(k==='mentor')watch('mentorTopic',d.inputs,topicKey)
   }
   let audioLibrary
   async function audio(kind){
@@ -414,7 +418,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     const notes=days.map(key=>{
       const row=ws.days[key]
       const inputs=Object.entries(row.inputs).filter(([,v])=>v&&v!=='started')
-      const list=inputs.map(([k,v])=>p((k.startsWith('fix:')?'Разбор':k.endsWith(':hard')?'Сложный вопрос':'Мок')+' · '+v)).join('')
+      const list=inputs.map(([k,v])=>p((k.startsWith('mentor:')?'Тема ментора':k.startsWith('fix:')?'Разбор':k.endsWith(':hard')?'Сложный вопрос':'Мок')+' · '+v)).join('')
       return fold(key+' · шагов с перерывами — '+row.done.length,list)
     }).join('')
     const current=d.inputs[d.lastMock]

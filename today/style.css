@@ -189,6 +189,8 @@ textarea,select{display:block;max-width:100%;width:100%;font:inherit;color:inher
 #settings .primary,#stage .primary,.wide{margin-top:12px}
 #stage .feedback+.primary{margin-top:0}
 #stage .wide{font-size:15px;width:100%}
+#mentorTopic{margin-top:6px}
+#mentorRequest button{text-wrap:balance}
 a.out{display:block;padding:12px 14px;text-align:center;text-decoration:none;border:1px solid #abe1ca;margin:14px 0 10px;border-radius:12px;background:var(--mint);font-size:15px}
 #quick,.resources{display:flex;flex-wrap:wrap;gap:7px;padding:8px 0}
 #quick button,.resources a{padding:9px 11px;font-size:14px;min-height:42px}

@@ -10,6 +10,14 @@ export const modes={vacation:'Каникулы · 6 ч с перерывами',
 export const clock=min=>String(Math.floor(min/60)%24).padStart(2,'0')+':'+String(min%60).padStart(2,'0')
 export const weekday=date=>(new Date(date+'T12:00:00').getDay()+6)%7
 export const pause=k=>k==='rest'||k==='lunch'
+export function coursePrompt(mentorTopic){
+  const topic=mentorTopic?.trim()
+  if(mentorTopic!=null&&!topic)return ''
+  const start=topic?
+    'У ментора я открыл тему «'+topic+'». Давай разберём именно её с нуля. Сначала покажи, какую задачу она решает на практике. Объясняй простыми словами, по одному шагу. На одном примере покажи данные до и после. Дай короткий конспект по цветам и ответ для собеседования.':
+    'Продолжим с того места, где остановились в этом чате. Выбери одну следующую тему курса. Свяжи её с прошлым примером, покажи схему и короткий конспект по цветам.'
+  return start+' Дай одно задание и дождись моего ответа. Когда разберём решение, подготовь карточку для DE-learn по AGENTS.md с вопросом, подсказкой, объяснением и тремя вариантами для автопроверки в «Сегодня». Перед публикацией покажи мне результат.'
+}
 // Read the same named rounds as the handbook. One question may appear in several rounds.
 export function interviewRounds(cards,subject,labs){
   const sets=new Map()
