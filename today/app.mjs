@@ -1,5 +1,5 @@
-import {createGuide} from './guide.mjs?v=5'
-import {coursePrompt,validWorkspace} from './day.mjs?v=4'
+import {createGuide} from './guide.mjs?v=6'
+import {coursePrompt,validWorkspace} from './day.mjs?v=5'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -380,8 +380,8 @@ $('refresh').onclick=async()=>{
 
 function preparePrompt(){
   const active=lesson()
-  const q=active?.card||(guide.block?.kind==='pc'?data.pc[state.pc]:guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
-    ['sql','python'].includes(guide.block?.kind)?guide.exercise:null)
+  const q=active?.card||(guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
+    ['pc','sql','python'].includes(guide.block?.kind)?guide.exercise:null)
   const rowsText=rows=>rows.map(row=>row.join(' | ')).join('\n')
   const tableText=q?.before?[q.before.label,...q.before.tables.map(t=>t.caption+'\n'+rowsText([t.columns,...t.rows]))].join('\n\n'):
     Array.isArray(q?.visual)?rowsText(q.visual):''

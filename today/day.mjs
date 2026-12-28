@@ -111,16 +111,6 @@ export function setupDay(state,date,week=2) {
   const d=ws.days[date]??={done:[],skip:[],focus:null,inputs:{},drills:[]}
   return d
 }
-export function finishProjectStep(state,total){
-  const done=state.workspace.pcDone
-  if(state.pc>=total)return
-  if(!done.includes(state.pc))done.push(state.pc)
-  do{state.pc++}while(state.pc<total&&done.includes(state.pc))
-  if(state.pc===total&&done.length<total){
-    state.pc=0
-    while(done.includes(state.pc))state.pc++
-  }
-}
 export function progress(d,plan){
   const tasks=plan.filter(x=>!pause(x.kind))
   return [tasks.filter(x=>d.done.includes(x.key)).length,tasks.length]
@@ -150,6 +140,8 @@ export function validWorkspace(ws){
   return obj(ws)&&Object.hasOwn(modes,ws.mode)&&Number.isInteger(ws.week)&&ws.week>=0&&ws.week<4&&
     obj(ws.notes)&&obj(ws.lab)&&obj(ws.links)&&obj(ws.days)&&Array.isArray(ws.extra)&&
     (ws.pcDone==null||Array.isArray(ws.pcDone)&&ws.pcDone.every(i=>Number.isSafeInteger(i)&&i>=0))&&
+    (ws.pcIntro==null||obj(ws.pcIntro)&&Array.isArray(ws.pcIntro.done)&&ws.pcIntro.done.every(k=>typeof k==='string')&&
+      (ws.pcIntro.at==null||typeof ws.pcIntro.at==='string'))&&
     ws.extra.every(x=>Object.hasOwn(names,x.kind)&&/^extra-[\w-]+$/.test(x.key)&&
       typeof x.title==='string'&&Number.isSafeInteger(x.min)&&x.min>=1&&x.min<=240&&typeof x.when==='string')&&
     Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills))

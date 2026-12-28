@@ -16,6 +16,7 @@ const assets = new Map([
   ['/today/course.mjs', ['today/course.mjs', 'text/javascript']],
   ['/today/day.mjs', ['today/day.mjs', 'text/javascript']],
   ['/today/guide.mjs', ['today/guide.mjs', 'text/javascript']],
+  ['/today/projects.mjs', ['today/projects.mjs', 'text/javascript']],
   ['/calendar/', ['calendar/index.html','text/html']],
   ['/listen/', ['listen/index.html','text/html']],
   ['/prompts/', ['prompts/index.html','text/html']],

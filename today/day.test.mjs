@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {blank,plus,prepare,record,proceed,bank,tally} from './engine.mjs'
 import {catalog,begin,assess,hasQuiz,unseen,recommend,dueTopics,switchStudy,reviewCandidate,validCourse} from './course.mjs'
-import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,finishProjectStep,interviewRounds,coursePrompt} from './day.mjs'
+import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,interviewRounds,coursePrompt} from './day.mjs'
+import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs'
 assert.match(coursePrompt(),/Выбери одну следующую тему/)
 assert.equal(coursePrompt(''),'')
 assert.equal(coursePrompt('   '),'')
@@ -69,18 +70,78 @@ assert.ok(validWorkspace(JSON.parse(JSON.stringify(ws))))
 for(const link of ['javascript:alert(1)','file:///local','data:text/html,a','https://a:b@example.org'])assert.equal(safeUrl(link),'')
 assert.equal(timerLeft({until:2500},500),2)
 assert.equal(timerLeft({until:2500},3000),0)
+// Simulate the three groups without opening a private lesson pack.
+const tasks=[14,19,20].flatMap((length,group)=>Array.from({length},(_,i)=>({
+  group:'project'+group,project:'Demo '+group,title:'Step '+i,
+  link:'https://sqlka.ru/projects'+(group?'':'#project=77&mode=guided&step=clean%3Astep-4'),
+  step:group?'stage:step-'+(i+1):undefined
+})))
+const route=projectPlan(tasks)
+assert.equal(route.steps.length,61)
+assert.equal(route.sessions.length,16)
+assert.equal(new Set(route.steps.map(s=>s.key)).size,61)
+assert.ok(route.sessions.every(s=>s.goal&&s.steps.length>=3&&s.steps.length<=5&&s.steps.every(t=>s.group===t.group)))
+assert.deepEqual(route.steps.slice(8).map(s=>s.key),tasks.map((_,i)=>i))
+assert.deepEqual(route.sessions[0].steps.map(s=>s.step),[1,2,3,4,5].map(n=>'contract:step-'+n))
+assert.equal(projectAddress(route.steps[0],{}),'https://sqlka.ru/projects#project=77&mode=guided&step=contract%3Astep-1')
+assert.equal(projectAddress(route.steps[8],{}),tasks[0].link)
+assert.equal(projectAddress(route.steps[22],{}),'https://sqlka.ru/projects')
+assert.equal(projectAddress(route.steps[22],{project1:'42'}),'https://sqlka.ru/projects#project=42&mode=guided&step=stage%3Astep-1')
+assert.equal(projectInstructions(route.steps[2],true).command,'py -3 runtime.py setup\npy -3 runtime.py generate --size small --scenario base')
+assert.equal(projectInstructions({command:'py -3 inspect_clean.py'}).command,'python3 inspect_clean.py')
+assert.equal(projectInstructions({command:'docker compose ps'}).command,'docker compose ps')
+const learner=blank()
+const today=setupDay(learner,date)
+today.timer={key:'pc1',left:3240000}
+const cursor=()=>projectPosition(learner,route)
+assert.equal(cursor().current.key,'contract:step-1')
+toggleProjectStep(learner,route,route.steps[2])
+assert.equal(cursor().current.key,'contract:step-1')
+toggleProjectStep(learner,route,cursor().current)
+toggleProjectStep(learner,route,cursor().current)
+assert.equal(cursor().current.key,'contract:step-4')
+assert.equal(cursor().done,3)
+assert.equal(today.timer.left,3240000)
+assert.deepEqual(today.done,[])
+learner.workspace.notes['project:project0']='Вернуться к чтению CSV'
+complete(today,'pc1')
+const tomorrow=JSON.parse(JSON.stringify(learner))
+setupDay(tomorrow,plus(date,1))
+assert.ok(validWorkspace(tomorrow.workspace))
+assert.equal(projectPosition(tomorrow,route).current.key,'contract:step-4')
+assert.equal(tomorrow.workspace.notes['project:project0'],'Вернуться к чтению CSV')
+assert.ok(!validWorkspace({...tomorrow.workspace,pcIntro:{done:'bad'}}))
+toggleProjectStep(learner,route,route.steps[1])
+assert.equal(cursor().done,2)
+assert.equal(cursor().current,route.steps[1])
+for(let i=2;i<61;i++){
+  toggleProjectStep(learner,route,cursor().current)
+  assert.equal(cursor().done,i+1)
+  if(!cursor().remaining.length)selectProjectStep(learner,cursor().next,route)
+}
+assert.equal(learner.pc,53)
+assert.equal(learner.workspace.pcDone.length,53)
+assert.equal(cursor().current,undefined)
+assert.ok(validWorkspace(learner.workspace))
 const migrated=blank()
 migrated.pc=2
 setupDay(migrated,date)
 assert.deepEqual(migrated.workspace.pcDone,[0,1])
-migrated.pc=4
-finishProjectStep(migrated,5)
+assert.equal(projectPosition(migrated,route).current.key,2)
+assert.ok(isChecked(migrated.workspace,route.steps[8]))
+selectProjectStep(migrated,route.steps[12],route)
+toggleProjectStep(migrated,route,route.steps[12])
 assert.deepEqual(migrated.workspace.pcDone,[0,1,4])
 assert.equal(migrated.pc,2)
-finishProjectStep(migrated,5)
-finishProjectStep(migrated,5)
-assert.equal(migrated.pc,5)
+toggleProjectStep(migrated,route,route.steps[10])
+toggleProjectStep(migrated,route,route.steps[11])
+assert.equal(projectPosition(migrated,route).next.key,5)
 assert.equal(migrated.workspace.pcDone.length,5)
+selectProjectStep(migrated,route.steps[0],route)
+assert.equal(projectPosition(migrated,route).current,route.steps[0])
+assert.equal(migrated.workspace.pcDone.length,5)
+assert.equal(projectPlan([]).steps.length,0)
+console.log('OK · SQLka checklist, old saves, resume after a pause, all 61 steps')
 const detour=blank()
 begin(detour,cards.get('scd-type-4'),date)
 detour.course.active.draft='Незаконченный ответ'

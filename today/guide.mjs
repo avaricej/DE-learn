@@ -1,4 +1,5 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,finishProjectStep,interviewRounds} from './day.mjs?v=4'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=5'
+import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
 import {localDate,tally,prepare} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
 
@@ -25,6 +26,7 @@ const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' �
 
 export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary}){
   let date,ws,d,plan,block,interval,exercise
+  const route=projectPlan(data.pc)
   const source=()=>({...data.links,...ws.links})
   const link=(url,label)=>safeUrl(url)?'<a class="out" href="'+e(safeUrl(url))+'" target="_blank" rel="noopener noreferrer">'+e(label)+' ↗</a>':''
   const p=text=>'<p>'+e(text)+'</p>'
@@ -36,7 +38,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
   }
   function add(kind,now=false,extra={}){
     const key='extra-'+crypto.randomUUID()
-    ws.extra.push({key,kind,title:names[kind],min:20,when:date,...extra})
+    ws.extra.push({key,kind,title:names[kind],min:kind==='pc'?60:20,when:date,...extra})
     if(now)d.focus=key
     commit()
   }
@@ -226,24 +228,69 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
   const title=(k,t)=>'<p class="kicker">'+e(k)+'</p><h2>'+e(t)+'</h2>'
   const noteField=(key,caption='На чём остановился и с чего продолжить')=>
     '<label for="stopNote">'+e(caption)+'</label><textarea rows="2" id="stopNote" maxlength="1200" placeholder="Можно оставить пустым">'+e(ws.notes[key]||'')+'</textarea>'
+  function openProjectStep(step){
+    selectProjectStep(state,step,route)
+    if(block?.kind==='pc')commit()
+    else jumpKind('pc')
+  }
+  function projectStartLink(current,id){
+    return current&&typeof current.key==='number'&&!ws.pcIntro?.done.length&&current.group===route.sessions[0].group?
+      '<button class="wide pcIntro" id="'+id+'">Открыть начало проекта · папка и CSV</button>':''
+  }
   function drawPC(){
-    const pc=data.pc[state.pc]
+    const {session,current:pc,remaining,next}=projectPosition(state,route)
     if(!pc){
-      $('stage').innerHTML=title('Все шаги отмечены','Три проекта пройдены')+p('Можно открыть предыдущий шаг в разделе практики на ПК.')+buttons(e,'doneBlock','Дальше')
+      $('stage').innerHTML=title('Практика на ПК','Все шаги пройдены')+p('Повторить любой шаг можно в разделе «Практика на ПК».')+buttons(e,'doneBlock','Дальше')
       return
     }
-    const own=data.pc.filter(x=>x.group===pc.group)
-    let address=pc.link
-    const target=ws.links[pc.group]
-    if(target&&pc.step)address=pc.link+'#'+new URLSearchParams({project:target,mode:'guided',step:pc.step})
-    $('stage').innerHTML=title(pc.project+' · '+(own.indexOf(pc)+1)+' из '+own.length,pc.title)+p(pc.task)+
-      (pc.command?code(pc.command):'')+link(address,pc.step&&!target?'Выбрать проект в SQLka':'Открыть шаг в SQLka')+
-      (pc.step?fold('Настроить прямую ссылку на шаг',p('Открой этот проект в SQLka и вставь сюда адрес его страницы с номером проекта. Номер сохранится для остальных шагов.')+
+    const {steps,goal}=session, pos=steps.indexOf(pc)
+    const count=steps.length-remaining.length
+    const checked=isChecked(ws,pc)
+    const noteKey='project:'+pc.group
+    const address=projectAddress(pc,ws.links)
+    const needsLink=pc.step&&!address.includes('#')
+    const time=block.min===60?'Цель на час':'Цель на '+block.min+' мин'
+    const resumeAt=checked?next:pc
+    const checklist=steps.map((s,i)=>{
+      const done=isChecked(ws,s), active=s===pc
+      return '<li class="pcRow'+(active?' active':'')+(done?' checked':'')+'">'+
+        '<input type="checkbox" data-check="'+i+'" aria-label="'+e(s.title)+'"'+(done?' checked':'')+'>'+
+        '<button data-step="'+i+'"'+(active?' aria-current="step"':'')+'><span>'+e(s.title)+'</span>'+
+        (active&&!done?'<small>Сейчас</small>':'')+'</button></li>'
+    }).join('')
+    const {task,command,terminal}=projectInstructions(pc,ws.pcShell==='powershell')
+    const details='<div class="pcDetail"><h3 tabindex="-1" id="stepHeading">'+(pos+1)+'. '+e(pc.title)+'</h3>'+
+      p(task)+(terminal?'<div class="pcShell">'+terminal+'<button type="button" id="switchShell" class="quiet">Показать для '+
+        (ws.pcShell==='powershell'?'Ubuntu / WSL':'PowerShell')+'</button></div>':'')+(command?code(command):'')+
+      link(address,needsLink?'Выбрать проект в SQLka':'Открыть шаг в SQLka')+
+      (pc.step&&(needsLink||ws.links[pc.group])?fold('Настроить прямую ссылку на шаг',p('Вставь адрес открытого проекта SQLka. Номер проекта сохранится для остальных шагов.')+
         '<input type="url" id="projectAddress" aria-label="Адрес открытого проекта" placeholder="https://sqlka.ru/projects#project=…"><button id="projectSave">Применить</button><p id="projectMessage" role="status"></p>'):'')+
-      '<div class="note"><b>Что проверить</b>'+e(pc.check)+'</div>'+
-      noteField('project:'+pc.group)+buttons(e,'taskDone','Проверил · завершить шаг')+
-      '<button class="tip" id="keepProject">На сегодня хватит · оставить этот шаг</button>'
-    watch('stopNote',ws.notes,'project:'+pc.group)
+      (pc.check?'<p class="pcCheck"><b>Что проверить</b>'+e(pc.check)+'</p>':'')+
+      (checked?(remaining.length?buttons(e,'pcResume','Вернуться к невыполненному шагу'):''):
+        buttons(e,'taskDone',remaining.length===1?'Отметить последний шаг':'Готово · следующий шаг'))+'</div>'
+    exercise={title:pc.title,context:pc.project+' · '+goal,task,code:command}
+    $('stage').innerHTML=title(pc.project+' · Этап '+session.stage,session.name)+
+      '<p class="pcGoal"><b>'+time+'</b> '+e(goal)+'</p>'+
+      projectStartLink(pc,'pcIntro')+
+      '<div class="pcHead"><b>План занятия</b><span role="status">'+count+' из '+steps.length+'</span></div>'+
+      '<ol id="pcList">'+checklist+'</ol>'+
+      (!remaining.length?'<div class="result"><strong>Цель достигнута</strong>'+p(next?'Дальше · '+next.title:'Все шаги проектов пройдены.')+
+        (next?buttons(e,'pcNext','Продолжить занятие'):'')+'</div>':'')+
+      (remaining.length?details:fold('Повторить шаг · '+pc.title,details))+
+      noteField(noteKey,'На чём остановился и с чего продолжить')+
+      (resumeAt?'<p class="footline">Место продолжения · '+e(resumeAt.title)+'</p>':'')+
+      '<button class="wide" id="keepProject">Закончить занятие и сохранить место</button>'
+    watch('stopNote',ws.notes,noteKey)
+    if($('pcIntro'))$('pcIntro').onclick=()=>openProjectStep(route.steps[0])
+    if($('pcResume'))$('pcResume').onclick=()=>openProjectStep(next)
+    if($('pcNext'))$('pcNext').onclick=()=>openProjectStep(next)
+    if($('switchShell'))$('switchShell').onclick=()=>{
+      ws.pcShell=ws.pcShell==='powershell'?'wsl':'powershell'
+      save();render()
+      const panel=$('switchShell').closest('details')
+      if(panel)panel.open=true
+      $('switchShell').focus({preventScroll:true})
+    }
     if($('projectSave'))$('projectSave').onclick=()=>{
       try{
         const url=new URL($('projectAddress').value), id=new URLSearchParams(url.hash.slice(1)).get('project')
@@ -251,18 +298,40 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
         ws.links[pc.group]=id;save();render()
       }catch{$('projectMessage').textContent='Нужна ссылка SQLka на открытый проект с #project= и его номером.'}
     }
-    $('taskDone').onclick=()=>{finishProjectStep(state,data.pc.length);finish()}
-    $('keepProject').onclick=()=>finish()
+    function toggle(i,focusRow){
+      toggleProjectStep(state,route,steps[i])
+      save();render()
+      const target=focusRow?$('pcList').querySelector('[data-check="'+i+'"]'):$('pcNext')||$('taskDone')||$('keepProject')
+      target.focus({preventScroll:true})
+      if(!focusRow)$('pcList').scrollIntoView({block:'start'})
+    }
+    for(const box of $('pcList').querySelectorAll('input'))box.onchange=()=>toggle(+box.dataset.check,true)
+    for(const row of $('pcList').querySelectorAll('button'))row.onclick=()=>{
+      selectProjectStep(state,steps[+row.dataset.step],route)
+      save();render()
+      const heading=$('stepHeading')
+      const panel=heading.closest('details')
+      if(panel)panel.open=true
+      heading.focus()
+    }
+    if($('taskDone'))$('taskDone').onclick=()=>toggle(pos,false)
+    $('keepProject').onclick=()=>{
+      selectProjectStep(state,resumeAt,route)
+      finish()
+    }
   }
   function projects(){
-    const pc=data.pc[state.pc]
-    $('desk').querySelector('summary').textContent='Практика на ПК · '+ws.pcDone.length+' из '+data.pc.length
-    $('pcTask').innerHTML=p(pc?pc.project+' · '+pc.title:'Все шаги пройдены')+
-      '<label for="pcSelect">Продолжить с шага</label><select id="pcSelect">'+data.pc.map((x,i)=>
-      option(e,i,(ws.pcDone.includes(i)?'✓ ':'')+(i+1)+'. '+x.project+' · '+x.title)).join('')+'</select>'+
-      buttons(e,'pcStart','Открыть этот шаг')+p('Выбор меняет место продолжения на этом устройстве. Отметки в SQLka остаются прежними.')
-    $('pcSelect').selectedIndex=Math.min(state.pc,data.pc.length-1)
-    $('pcStart').onclick=()=>{state.pc=$('pcSelect').selectedIndex;jumpKind('pc')}
+    const {current,done}=projectPosition(state,route)
+    $('desk').querySelector('summary').textContent='Практика на ПК · '+done+' из '+route.steps.length
+    $('pcTask').innerHTML=p(current?current.project+' · '+current.title:'Все шаги пройдены')+projectStartLink(current,'deskIntro')+
+      '<label for="pcSelect">Продолжить с шага</label><select id="pcSelect">'+route.sessions.map(s=>
+        '<optgroup label="'+e(s.project+' · '+s.name)+'">'+s.steps.map(x=>
+          option(e,x.key,(isChecked(ws,x)?'✓ ':'')+x.title)).join('')+'</optgroup>').join('')+'</select>'+
+      buttons(e,'pcStart','Открыть этот шаг')+p('Галочки и место остановки сохраняются в DE-learn. Отметки в SQLka остаются прежними.')
+    if($('deskIntro'))$('deskIntro').onclick=()=>openProjectStep(route.steps[0])
+    $('pcSelect').selectedIndex=Math.max(0,route.steps.indexOf(current))
+    $('pcStart').onclick=()=>openProjectStep(route.steps[$('pcSelect').selectedIndex])
+    $('pcStart').disabled=!route.steps.length
   }
 
   function lab(kind){
@@ -422,7 +491,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       return fold(key+' · шагов с перерывами — '+row.done.length,list)
     }).join('')
     const current=d.inputs[d.lastMock]
-    body.insertAdjacentHTML('beforeend',p('Проекты · '+ws.pcDone.length+' из '+data.pc.length+' шагов. '+(current?'Последний мок · '+current+' / 10.':''))+notes)
+    body.insertAdjacentHTML('beforeend',p('Проекты · '+projectPosition(state,route).done+' из '+route.steps.length+' шагов. '+(current?'Последний мок · '+current+' / 10.':''))+notes)
   }
   return {startDay,bar,closePanels,finish,lessonDone,draw,projects,summary,jumpKind,
     dispose(){clearInterval(interval)},

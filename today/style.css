@@ -116,6 +116,38 @@ details .primary{margin-top:12px}
 #pcTask h3{margin-top:6px}
 #pcTask a{display:inline-block;padding:10px 0}
 #pcTask .quiet{display:block;font-size:14px}
+.pcGoal b,.pcCheck b{display:block;color:var(--green);font-size:14px;margin-bottom:2px}
+.pcGoal{line-height:1.45;text-wrap:pretty}
+.pcHead,.pcRow,.pcRow button{display:flex;align-items:center}
+.pcHead{justify-content:space-between;gap:8px;margin:20px 0 8px}
+.pcHead span,.pcRow small{color:var(--green);font-weight:650;background:var(--mint);padding:2px 9px;border-radius:12px;font-size:13px;flex:none}
+#pcList{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:14px;scroll-margin-top:12px}
+.pcRow{gap:2px;padding:0 10px}
+.pcRow:first-child{border-radius:13px 13px 0 0}
+.pcRow:last-child{border-radius:0 0 13px 13px}
+.pcRow+.pcRow{border-top:1px solid var(--border)}
+.pcRow.active{background:#eff8f3;color:var(--green)}
+.pcRow input{flex:none;width:21px;height:21px;min-height:0;padding:0;margin:8px 5px;cursor:pointer;accent-color:var(--green)}
+.pcRow button{flex:1;min-width:0;min-height:44px;gap:8px;justify-content:space-between;padding:9px 4px;background:transparent;border:0;text-align:left;line-height:1.3;font-size:15px;font-weight:500}
+.pcRow button span{overflow-wrap:anywhere}
+.pcRow.checked button{color:var(--dim)}
+.pcRow.active button{font-weight:700}
+.pcRow small{background:var(--green);color:#fff;font-size:12px}
+.pcDetail{margin:20px 0;border-bottom:1px solid var(--border);padding-bottom:20px}
+.pcDetail h3{margin:0 0 8px;font-size:19px;scroll-margin-top:20px}
+.pcDetail pre{margin-bottom:10px}
+.pcCheck{background:var(--wash);border-radius:12px;padding:12px 14px;font-size:15px}
+.pcShell{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--dim);font-size:14px;margin-top:8px}
+#switchShell{font-size:13px;min-height:36px;color:var(--green);text-align:right}
+.pcShell+pre{margin-top:0}
+#keepProject,.pcIntro{color:var(--green);text-wrap:balance}
+#desk .pcIntro{width:100%;font-size:15px}
+#keepProject{margin-top:0}
+@media(max-width:440px){
+  .pcRow{padding:0 5px}
+  .pcRow button{font-size:14px;gap:4px}
+  .pcRow small{padding:3px 6px;font-size:11px}
+}
 .switch{background:transparent;color:#ceefdf;border:0;min-height:40px;padding:8px 0 0;font-size:14px;text-align:left;text-decoration:underline;text-underline-offset:4px}
 .switch::after{content:" →"}
 .diagram{margin:18px 0;line-height:1.34}
