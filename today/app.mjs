@@ -168,7 +168,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=3',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=4',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
@@ -207,9 +207,16 @@ function checkDate(){
 window.addEventListener('focus',checkDate)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDate()})
 
-function table(rows){
-  return '<div class="tablebox"><table><thead><tr>'+rows[0].map(s=>'<th scope="col">'+escape(s)+'</th>').join('')+
-    '</tr></thead><tbody>'+rows.slice(1).map(r=>'<tr>'+r.map(v=>'<td>'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+function table(rows,caption='',highlight=-1){
+  return '<div class="tablebox"><table>'+(caption?'<caption>'+escape(caption)+'</caption>':'')+
+    '<thead><tr>'+rows[0].map(s=>'<th scope="col">'+escape(s)+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.slice(1).map((r,i)=>(i===highlight?'<tr class="changed">':'<tr>')+
+      r.map(v=>'<td>'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+}
+function snapshot(group){
+  if(!group)return ''
+  return '<figure class="snapshot"><figcaption>'+escape(group.label)+'</figcaption><div>'+
+    group.tables.map(t=>table([t.columns,...t.rows],t.caption,t.highlight)).join('')+'</div></figure>'
 }
 function statusPanel(){
   const today=localDate(), now=new Date(), stats=tally(state.log,today)
@@ -246,7 +253,7 @@ function support(q) {
   if(!q.interview && !q.notes)return ''
   const t=q.interview
   return '<details class="help"><summary>'+(q.notes?'В тетрадь и на собеседование':'Как ответить на собеседовании')+'</summary>'+
-    (q.notes?'<p><b>Чёрной</b> · '+escape(q.title)+'</p><p><b style="color:#184c9d">Синей</b> · '+escape(q.notes)+'</p><p><b style="color:#09614d">Зелёной</b> · '+escape(q.question)+'</p><p>Перерисуй таблицу из примера. Подчеркни значение, которое помогло ответить.</p>':'')+
+    (q.notes?'<p><b>Чёрной</b> · '+escape(q.title)+'</p><p><b style="color:#184c9d">Синей</b> · '+escape(q.notes)+'</p><p><b style="color:#09614d">Зелёной</b> · '+escape(q.question)+'</p><p>'+escape(q.drawing||'Перерисуй таблицу из примера. Подчеркни значение, которое помогло ответить.')+'</p>':'')+
     (t?'<p><b>'+escape(t.question)+'</b></p><p>'+escape(t.answer)+'</p>':'')+'</details>'
 }
 
@@ -280,7 +287,7 @@ function action(q,a) {
   const end=state.current.pos===state.current.ids.length-1
   return '<div id="feedback" role="status" class="feedback '+(a.mark?'good':'warm')+'"><b>'+
     (a.repeat?(a.mark?'Верно':'Разберём ошибку')+' · повтор без баллов':['Вернёмся к этому вопросу','Верно с подсказкой · 5/10','Самостоятельно · 10/10'][a.mark])+'</b>'+answer+
-    '<p>'+escape(q.explain)+'</p></div>'+primary('next',end?'Посмотреть итог':'Дальше')+support(q)
+    '<p>'+escape(q.explain)+'</p>'+snapshot(q.after)+'</div>'+primary('next',end?'Посмотреть итог':'Дальше')+support(q)
 }
 function submit(value) {
   if(record(state,tasks,localDate(),value)){
@@ -298,7 +305,7 @@ function showTask() {
   const ui=q.parts?arrange(q,a):q.options?choice(q,a):numeric(q,a)
   $('stage').innerHTML='<p class="kicker">Шаг '+(run.pos+1)+' из '+run.ids.length+' · '+type+'</p>'+
     '<h2>'+escape(q.title)+'</h2><p class="context">'+escape(q.context)+'</p>'+
-    (q.visual?table(q.visual):'')+(q.code?code(q.code):'')+
+    snapshot(q.before)+(q.visual?table(q.visual):'')+(q.code?code(q.code):'')+
     (q.rule?'<div class="note">'+escape(q.rule)+'</div>':'')+
     '<h3>'+escape(q.question)+'</h3>'+ui+action(q,a)
   if($('next')){
@@ -380,7 +387,9 @@ function preparePrompt(){
   const active=lesson()
   const q=active?.card||(guide.block?.kind==='pc'?data.pc[state.pc]:guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
     ['sql','python'].includes(guide.block?.kind)?guide.exercise:null)
-  const tableText=Array.isArray(q?.visual)?q.visual.map(row=>row.join(' | ')).join('\n'):''
+  const rowsText=rows=>rows.map(row=>row.join(' | ')).join('\n')
+  const tableText=q?.before?[q.before.label,...q.before.tables.map(t=>t.caption+'\n'+rowsText([t.columns,...t.rows]))].join('\n\n'):
+    Array.isArray(q?.visual)?rowsText(q.visual):''
   const help=q?['Я в DE-learn на шаге «'+q.title+'».',q.context,tableText,q.code,q.question||q.task,
     q.parts?orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n'):'',
     'Объясни это на том же примере маленькими шагами. Покажи схему или одну строку до и после. Дай одну подсказку без готового решения и задай один вопрос. Дождись моего ответа.'].filter(Boolean).join('\n\n'):''
