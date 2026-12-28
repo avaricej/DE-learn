@@ -168,7 +168,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=4',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=5',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
@@ -253,7 +253,7 @@ function support(q) {
   if(!q.interview && !q.notes)return ''
   const t=q.interview
   return '<details class="help"><summary>'+(q.notes?'В тетрадь и на собеседование':'Как ответить на собеседовании')+'</summary>'+
-    (q.notes?'<p><b>Чёрной</b> · '+escape(q.title)+'</p><p><b style="color:#184c9d">Синей</b> · '+escape(q.notes)+'</p><p><b style="color:#09614d">Зелёной</b> · '+escape(q.question)+'</p><p>'+escape(q.drawing||'Перерисуй таблицу из примера. Подчеркни значение, которое помогло ответить.')+'</p>':'')+
+    (q.notes?'<p><b>Чёрной</b> · '+escape(q.noteTitle||q.title)+'</p><p><b style="color:#184c9d">Синей</b> · '+escape(q.notes)+'</p><p><b style="color:#09614d">Зелёной</b> · '+escape(q.question)+'</p><p>'+escape(q.drawing||'Перерисуй таблицу из примера. Подчеркни значение, которое помогло ответить.')+'</p>':'')+
     (t?'<p><b>'+escape(t.question)+'</b></p><p>'+escape(t.answer)+'</p>':'')+'</details>'
 }
 
