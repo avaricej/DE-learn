@@ -1,7 +1,7 @@
 import '../cluster-orders.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
-import {createGuide} from './guide.mjs?v=10'
-import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=9'
+import {createGuide} from './guide.mjs?v=11'
+import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=10'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -165,7 +165,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=8',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=9',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')

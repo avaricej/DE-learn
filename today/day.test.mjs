@@ -121,26 +121,45 @@ assert.equal(after.previous.phrase,session.phrase)
 {
   const history={days:{}}
   const units=Array.from({length:90},(_,i)=>({title:'Урок '+(i+1)}))
-  for(let i=0;i<=90;i++){
+    for(let i=0;i<=120;i++){
     const d=plus(date,i)
     history.days[d]={}
     const {session:attempt}=englishSession(history,d)
     assert.equal(attempt.index,i)
-    assert.equal(unitFor(units,attempt),units[i%90])
+      assert.equal(unitFor(units,attempt),units[i<90?i:60+(i-90)%30])
     const due=dueEnglish(history,d)
     assert.deepEqual(due.map(x=>x.d),[1,3,7,14].filter(n=>n<=i).map(n=>plus(d,-n)))
     const plan=englishSteps(10,due.length)
+      assert(plan.find(x=>x.id==='listen').min>=2)
     assert.equal(plan.reduce((sum,x)=>sum+x.min,0),10)
     Object.assign(attempt,{finished:true,reviewed:due.map(x=>x.d),rating:i%4})
     assert(validEnglish(attempt))
   }
-  const gap={days:{[date]:{english:{edition:2,index:0,finished:true}}}}
+    const gap={days:{[date]:{english:{edition:2,index:0,finished:true,phrase:'Old note'}}}}
   assert.equal(dueEnglish(gap,plus(date,9)).length,1)
   gap.days[plus(date,9)]={english:{index:1,finished:true,edition:2,reviewed:[date]}}
   assert(!dueEnglish(gap,plus(date,10)).some(x=>x.d===date))
   assert(dueEnglish(gap,plus(date,14)).some(x=>x.d===date))
   assert.equal(savedTitle({units,legacyTitles:['Архив']},{index:0}),'Архив')
   assert.equal(savedTitle({units,legacyTitles:['Архив']},{index:0,edition:2}),'Урок 1')
+    const pack={units,previousUnits:[{title:'Ранний урок'}],legacyTitles:['Архив']}
+    const old={edition:2,index:0,finished:true,phrase:'Older note',rating:2}
+    const draft={edition:2,index:1,step:'note',minutes:45,phrase:'Draft',bookmark:'04:00',rating:1}
+    const mixed={days:{[date]:{english:old},[later]:{english:draft},[afterBreak]:{}}}
+    assert.equal(englishSession(mixed,date).session,old)
+    assert.equal(savedTitle(pack,old),'Ранний урок')
+    const migrated=englishSession(mixed,later).session
+    assert.equal(mixed.days[later].previousEnglish,draft)
+    assert.equal(migrated.minutes,45)
+    assert.equal(migrated.rating,undefined)
+    assert.equal(migrated.phrase,undefined)
+    assert.equal(migrated.step,undefined)
+    assert.equal(migrated.index,0)
+    assert.equal(savedTitle(pack,migrated),'Урок 1')
+    migrated.finished=true
+    assert.equal(englishSession(mixed,afterBreak).session.index,1)
+    assert.equal(dueEnglish(mixed,later)[0].s.phrase,'Older note')
+    assert.equal(dueEnglish({days:{[date]:{english:{...old,phrase:''}}}},later).length,0)
   assert(!validEnglish({index:0,rating:7}))
   assert(!validEnglish({index:1,reviewed:['invalid']}))
 }

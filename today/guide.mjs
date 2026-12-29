@@ -1,5 +1,5 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=9'
-import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=2'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=10'
+import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=3'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
 import {localDate,tally,prepare,orderOf} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
@@ -510,10 +510,10 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       const row=ws.days[key]
       const inputs=Object.entries(row.inputs).filter(([,v])=>v&&v!=='started')
       const list=inputs.map(([k,v])=>p((k.startsWith('mentor:')?'Тема ментора':k.startsWith('fix:')?'Разбор':k.endsWith(':hard')?'Сложный вопрос':'Мок')+' · '+v)).join('')
-      const en=row.english
-      const practice=en?p('Английский · '+savedTitle(data.english,en)+
+      const recordings=[row.previousEnglish,row.english].filter(Boolean)
+      const practice=recordings.map(en=>p('Английский · '+savedTitle(data.english,en)+
         (en.finished?' · готово':' · не закончено'))+(en.rating!=null?p('На слух · '+ratingText[en.rating]):'')+
-        (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):''):''
+        (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):'')).join('')
       return fold(key+' · шагов с перерывами — '+row.done.length,list+practice)
     }).join('')
     const current=d.inputs[d.lastMock]
