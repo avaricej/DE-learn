@@ -1,6 +1,6 @@
 import '../cluster-orders.mjs?v=1'
-import {createGuide} from './guide.mjs?v=8'
-import {coursePrompt,validWorkspace} from './day.mjs?v=7'
+import {createGuide} from './guide.mjs?v=9'
+import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=8'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -383,12 +383,7 @@ function preparePrompt(){
   const active=lesson()
   const q=active?.card||(guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
     ['pc','sql','python'].includes(guide.block?.kind)?guide.exercise:null)
-  const rowsText=rows=>rows.map(row=>row.join(' | ')).join('\n')
-  const tableText=q?.before?[q.before.label,...q.before.tables.map(t=>t.caption+'\n'+rowsText([t.columns,...t.rows]))].join('\n\n'):
-    Array.isArray(q?.visual)?rowsText(q.visual):''
-  const help=q?['Я в DE-learn на шаге «'+q.title+'».',q.context,tableText,q.code,q.question||q.task,
-    q.parts?orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n'):'',
-    'Объясни это на том же примере маленькими шагами. Покажи схему или одну строку до и после. Дай одну подсказку без готового решения и задай один вопрос. Дождись моего ответа.'].filter(Boolean).join('\n\n'):''
+  const help=helpPrompt(q,q?.parts?orderOf(q,state.sessions).map(i=>q.parts[i]):[])
   const topic=$('mentorTopic')
   $('prompt').placeholder=topic?'Сначала впиши тему в блоке «Курс ментора».':''
   const choose=isNext=>{

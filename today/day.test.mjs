@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {blank,plus,prepare,record,proceed,bank,tally} from './engine.mjs'
 import {catalog,begin,assess,hasQuiz,unseen,recommend,dueTopics,switchStudy,reviewCandidate,validCourse} from './course.mjs'
-import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,interviewRounds,coursePrompt} from './day.mjs'
+import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,interviewRounds,coursePrompt,helpPrompt} from './day.mjs'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs'
 import {englishSession,englishSteps,dueEnglish,unitFor,savedTitle,validEnglish} from './english.mjs'
 assert.match(coursePrompt(),/Выбери одну следующую тему/)
@@ -12,6 +12,16 @@ const mentorRequest=coursePrompt('  Витрины данных  ')
 assert.ok(mentorRequest.includes('«Витрины данных»'))
 assert.doesNotMatch(mentorRequest,/Выбери одну следующую тему/)
 assert.ok(coursePrompt('JOIN и NULL').includes('«JOIN и NULL»'))
+for(const prompt of [mentorRequest,coursePrompt()]){
+  assert.match(prompt,/один вопрос.*Дождись моего ответа/)
+  assert.match(prompt,/Когда я пойму.*тетрадь/)
+  assert.match(prompt,/с чего продолжить/)
+}
+const help=helpPrompt({title:'Счётчик',context:'Покупатель',visual:[['id','order_id'],[7,'NULL']],question:'Сколько?',today:{options:['0','1','2'],correct:0},answer:'тайное решение'})
+assert.match(help,/7 \| NULL/)
+assert.match(help,/0 • 1 • 2/)
+assert.doesNotMatch(help,/тайное решение|correct/)
+assert.equal(helpPrompt(null),'')
 const all=JSON.parse(readFileSync(new URL('../cards.json',import.meta.url),'utf8'))
 const cards=catalog(all)
 assert.equal(cards.size,all.length)
