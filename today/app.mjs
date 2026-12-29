@@ -1,5 +1,6 @@
-import {createGuide} from './guide.mjs?v=7'
-import {coursePrompt,validWorkspace} from './day.mjs?v=6'
+import '../cluster-orders.mjs?v=1'
+import {createGuide} from './guide.mjs?v=8'
+import {coursePrompt,validWorkspace} from './day.mjs?v=7'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -163,7 +164,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=6',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=7',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
@@ -437,6 +438,7 @@ const fold=(name,content)=>content?'<details class="help"><summary>'+escape(name
 const paragraph=s=>s?'<p>'+escape(s)+'</p>':''
 function diagram(c){
   const v=c.visual
+  if(v?.kind==='pg-order-positions')return '<cluster-orders></cluster-orders>'
   if(!Array.isArray(v?.lanes))return ''
   return '<figure class="diagram"><figcaption>'+escape(v.caption)+'</figcaption>'+v.lanes.filter(l=>Array.isArray(l.steps)).map(l=>
     '<div class="lane"><b>'+escape(l.label)+'</b><div class="flow'+(l.parallel?' parallel':'')+'">'+
@@ -467,10 +469,12 @@ function studyNotes(c){
 
 function showLesson(){
   const a=lesson(), c=a.card, quiz=hasQuiz(c)
+  // Keep the saved question and answer order. Refresh only the worked example.
+  const explanation=c.id==='postgresql-cluster'&&cards.get(c.id)?.visual?.kind==='pg-order-positions'?cards.get(c.id):c
   const show=html=>$('stage').innerHTML='<p class="kicker">'+
-    (a.review||guide.block?.kind==='drill'?'Повторение':'Тема справочника')+'</p><h2>'+escape(c.title)+'</h2>'+html
+    (a.review||guide.block?.kind==='drill'?'Повторение':'Тема справочника')+'</p><h2>'+escape(explanation.title)+'</h2>'+html
   if(a.step==='read'){
-    show(theory(c)+primary('toQuestion','Проверить себя'))
+    show(theory(explanation)+primary('toQuestion','Проверить себя'))
     $('toQuestion').onclick=()=>{a.step='question';save();render(true)}
     return
   }
@@ -481,7 +485,7 @@ function showLesson(){
     show(question+(quiz&&!a.mark?paragraph('Твой выбор — '+c.today.options[a.value]):'')+
       '<div class="feedback '+(a.mark?'good':'warm')+'"><b>'+mark+'</b>'+paragraph(c.answer)+'</div>'+
       (a.first&&a.mark<2?'<p class="footline">Тема попадёт в очередь на повторение завтра.</p>':'')+
-      fold('Открыть разбор со схемой',theory(c))+studyNotes(c)+
+      fold('Открыть разбор со схемой',theory(explanation))+studyNotes(explanation)+
       primary('backToDay',guide.block.kind==='drill'?'Дальше':'Дальше по плану'))
     $('backToDay').onclick=()=>guide.lessonDone()
     return

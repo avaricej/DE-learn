@@ -1,5 +1,5 @@
 import {calendarSlots} from '../calendar/slots.mjs?v=1'
-import {validEnglish} from './english.mjs?v=1'
+import {validEnglish} from './english.mjs?v=2'
 // Daily blocks are independent of the quiz and of SQLka's own checkboxes.
 export const names={
   topic:'КУРС · одна тема', drill:'Повторение тем', quiz:'Пять заданий', mentor:'Курс ментора',

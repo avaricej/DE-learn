@@ -1,3 +1,4 @@
+import './cluster-orders.mjs?v=1'
 const search = document.querySelector('#search');
 const section = document.querySelector('#section');
 const topic = document.querySelector('#topic');
@@ -71,6 +72,7 @@ function renderIndexDemo() {
 }
 
 function renderVisual({ caption, lanes, kind }) {
+  if (kind === 'pg-order-positions') return document.createElement('cluster-orders');
   if (kind === 'order-indexes' && document.querySelector('#index-demo')) return renderIndexDemo();
   const figure = document.createElement('figure');
   figure.className = 'study-visual';
@@ -361,7 +363,7 @@ function renderReview(article, item, count, quiz) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json?v=review-dec24', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=cluster1', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({

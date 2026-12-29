@@ -4,7 +4,7 @@ import {blank,plus,prepare,record,proceed,bank,tally} from './engine.mjs'
 import {catalog,begin,assess,hasQuiz,unseen,recommend,dueTopics,switchStudy,reviewCandidate,validCourse} from './course.mjs'
 import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,interviewRounds,coursePrompt} from './day.mjs'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs'
-import {englishSession,englishSteps} from './english.mjs'
+import {englishSession,englishSteps,dueEnglish,unitFor,savedTitle,validEnglish} from './english.mjs'
 assert.match(coursePrompt(),/Выбери одну следующую тему/)
 assert.equal(coursePrompt(''),'')
 assert.equal(coursePrompt('   '),'')
@@ -108,6 +108,32 @@ setupDay(sessions,afterBreak)
 const after=englishSession(tracker,afterBreak)
 assert.equal(after.session.index,1)
 assert.equal(after.previous.phrase,session.phrase)
+{
+  const history={days:{}}
+  const units=Array.from({length:90},(_,i)=>({title:'Урок '+(i+1)}))
+  for(let i=0;i<=90;i++){
+    const d=plus(date,i)
+    history.days[d]={}
+    const {session:attempt}=englishSession(history,d)
+    assert.equal(attempt.index,i)
+    assert.equal(unitFor(units,attempt),units[i%90])
+    const due=dueEnglish(history,d)
+    assert.deepEqual(due.map(x=>x.d),[1,3,7,14].filter(n=>n<=i).map(n=>plus(d,-n)))
+    const plan=englishSteps(10,due.length)
+    assert.equal(plan.reduce((sum,x)=>sum+x.min,0),10)
+    Object.assign(attempt,{finished:true,reviewed:due.map(x=>x.d),rating:i%4})
+    assert(validEnglish(attempt))
+  }
+  const gap={days:{[date]:{english:{edition:2,index:0,finished:true}}}}
+  assert.equal(dueEnglish(gap,plus(date,9)).length,1)
+  gap.days[plus(date,9)]={english:{index:1,finished:true,edition:2,reviewed:[date]}}
+  assert(!dueEnglish(gap,plus(date,10)).some(x=>x.d===date))
+  assert(dueEnglish(gap,plus(date,14)).some(x=>x.d===date))
+  assert.equal(savedTitle({units,legacyTitles:['Архив']},{index:0}),'Архив')
+  assert.equal(savedTitle({units,legacyTitles:['Архив']},{index:0,edition:2}),'Урок 1')
+  assert(!validEnglish({index:0,rating:7}))
+  assert(!validEnglish({index:1,reviewed:['invalid']}))
+}
 ws.mode='own'
 ws.extra.push({key:'extra-demo',kind:'custom',title:'Тест',min:25,when:date})
 assert.equal(planFor(ws,date,[]).length,1)
