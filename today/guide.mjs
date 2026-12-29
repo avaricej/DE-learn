@@ -1,7 +1,7 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=8'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=9'
 import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=2'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
-import {localDate,tally,prepare} from './engine.mjs?v=3'
+import {localDate,tally,prepare,orderOf} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
 
 const $=id=>document.getElementById(id)
@@ -25,7 +25,7 @@ const linkLabels={mentor:'Материалы ментора',mock:'Telegram-бо
 const option=(e,v,l)=>'<option value="'+e(v)+'">'+e(l)+'</option>'
 const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' →</button>'
 
-export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary}){
+export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,diagram,snapshot}){
   let date,ws,d,plan,block,interval,exercise
   const route=projectPlan(data.pc)
   const source=()=>({...data.links,...ws.links})
@@ -357,7 +357,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       (c.practice?fold('Открыть пример и исходные данные',code(q.example)):code(q.example))+
       '<h3>'+e(q.question)+'</h3><textarea rows="5" id="tryCode" spellcheck="false" maxlength="4500" placeholder="Твоё решение" aria-label="Твоё решение">'+e(ws.notes[draft]||'')+'</textarea>'+
       '<p class="footline">Черновик сохраняется. Сравни логику с образцом, код здесь не запускается.</p>'+
-      fold('Подсказка',p(q.hint))+fold('Сверить с решением',code(q.answer)+p(q.explanation))+
+      fold('Подсказка',p(q.hint))+fold('Сверить с решением',code(q.answer)+p(q.explanation)+diagram(q)+snapshot(q.after))+
       (kind==='python'?fold('На собеседовании',p(c.interview.question)+p(c.interview.answer)):'')+
       buttons(e,'labDone','Сверил решение · дальше')+'<button class="tip" id="labKeep">Повторить в следующий раз</button>'
     watch('tryCode',ws.notes,draft)
@@ -383,9 +383,10 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       const name=select.value, questions=rounds.get(name)
       if(!questions){$('oral').textContent='Обнови темы справочника.';return}
       const key='mock:'+name, index=(ws.lab[key]||0)%questions.length, q=questions[index]
-      const examples=(q.examples||[]).filter(x=>x.code).map(x=>code(x.code)+p(x.result||'')).join('')
+      const examples=(q.examples||[]).filter(x=>x.code).map(x=>
+        (x.title?p(x.title):'')+(x.setup?p(x.setup):'')+code(x.code)+(x.result?p(x.result):'')).join('')
       $('oral').innerHTML='<p class="footline">Вопрос '+(index+1)+' из '+questions.length+' · ответь вслух</p>'+
-        p(q.question)+fold('Сверить ответ',p(q.answer)+(q.note?p(q.note):'')+examples)+
+        p(q.question)+fold('Сверить ответ',p(q.answer)+diagram(q)+(q.note?p(q.note):'')+examples)+
         '<button id="nextOral">'+(index+1===questions.length?'Ещё раз с начала':'Следующий вопрос')+' →</button>'
       $('nextOral').onclick=()=>{ws.lab[key]=(index+1)%questions.length;save();showQuestion()}
     }
@@ -407,7 +408,15 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     const hard=d.inputs[d.lastMock+':hard']
     const mistakes=(state.log[date]?.items||[]).filter(r=>r.mark<2).map(row=>{
       const q=tasks.get(row.id)||catalog().get(row.id.slice(5))
-      return q?fold(q.title,p(q.question)+fold('Показать разбор',p(q.explain||q.answer))):''
+      if(!q)return ''
+      const options=q.today?.options||q.options
+      const inputs=(q.context&&!q.today?p(q.context):'')+snapshot(q.before)+(Array.isArray(q.visual)?table(q.visual):'')+
+        (q.code?code(q.code):'')+(q.rule?p(q.rule):'')
+      const choices=options?'<ul>'+options.map(v=>'<li>'+e(v)+'</li>').join('')+'</ul>':
+        q.parts?code(orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n')):''
+      const solution=p(q.explain||q.answer)+snapshot(q.after)+diagram(q.today?.visual?q.today:q)+
+        (q.parts?code(q.parts.join('\n')):'')
+      return fold(q.title,inputs+p(q.question)+choices+fold('Показать разбор',solution))
     }).filter(Boolean).slice(0,3)
     $('stage').innerHTML=title('Работа над ошибками','Объясни одно решение')+
       (hard?'<div class="note">'+e(hard)+'</div>':'')+

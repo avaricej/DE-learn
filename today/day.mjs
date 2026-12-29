@@ -31,7 +31,8 @@ export function helpPrompt(q,parts=[]){
   const rowsText=rows=>rows.map(row=>row.join(' | ')).join('\n')
   const tables=q.before?[q.before.label,...q.before.tables.map(t=>t.caption+'\n'+rowsText([t.columns,...t.rows]))].join('\n\n'):''
   return ['Я в DE-learn на шаге «'+q.title+'». Помоги только с этим заданием.',
-    q.context,tables,Array.isArray(q.visual)?rowsText(q.visual):'',q.code,q.rule,q.question||q.task,
+    q.today?'Пример из урока. '+q.context:q.context,tables,Array.isArray(q.visual)?rowsText(q.visual):'',q.code,q.rule,
+    q.today?'Задание для проверки. Используй именно его условия, они могут отличаться от примера.':'',q.question||q.task,
     (q.today?.options||q.options||[]).join(' • '),parts.join('\n'),
     teachingStyle,
     'Объясни, что требуется найти. Покажи исходные данные в короткой схеме, выдели одну важную строку. Если данных не хватает, спроси о них. Дай одну подсказку и задай один наводящий вопрос. Не раскрывай решение или верный вариант. Дождись моего ответа. Если я запутался, покажи этот шаг иначе.'
@@ -50,16 +51,23 @@ export function interviewRounds(cards,subject,labs){
     return sets
   }
   const sql=subject==='SQL'
+  // Keep practice references and visuals attached to their own question.
+  const enrich=(c,q)=>({
+    ...q,
+    visual:q.visual??(q===c.interview||q.useInterview?c.visual:undefined),
+    examples:(q.examples??(q.sql?[{code:q.sql}]:[])).map(x=>x.practiceExample?
+      {...x,code:c.practice?.example,setup:c.practice?.setup}:x)
+  })
   for(const c of cards.values()){
-    if(sql===c.id.startsWith('sql-'))put(subject,c.interview)
+    if(sql===c.id.startsWith('sql-')&&c.interview)put(subject,enrich(c,c.interview))
   }
   for(const c of cards.values()){
     const db=(c.dbMock||[]).map(q=>q.useInterview?{...c.interview,...q}:q)
-    if(!sql)for(const q of db)put('Мок БД',q,q.n)
+    if(!sql)for(const q of db)put('Мок БД',enrich(c,q),q.n)
     for(const q of [c.interview,...c.followups||[],...db]){
       if(q?.useInterview)continue
       for(const [name,n] of Object.entries(q?.rounds||{})){
-        if(sql===name.includes('SQL'))put(name,q,n)
+        if(sql===name.includes('SQL'))put(name,enrich(c,q),n)
       }
     }
   }

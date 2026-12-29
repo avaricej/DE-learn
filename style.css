@@ -22,6 +22,11 @@ dd { margin: .2rem 0 .85rem; }
 .example-table caption { text-align: start; font-weight: 650; margin-bottom: .3rem; }
 .example-table :is(th, td) { border: 1px solid #cbd5e4; padding: .32rem .5rem; text-align: start; }
 .example-table th { background: #f2f5fa; }
+.example-table { container-type: inline-size; }
+@container (max-width: 540px) {
+  .example-table table { table-layout:fixed; }
+  .example-table :is(th,td) { overflow-wrap:anywhere; padding:.35rem .22rem; font-size:.88rem; }
+}
 .study-visual { margin: 0 0 1.25rem; padding: 1rem; border-radius: .65rem; background: #edf3fb; }
 .study-visual figcaption { margin-bottom: .65rem; font-weight: 700; line-height: 1.35; }
 .visual-lane + .visual-lane { margin-top: .75rem; }

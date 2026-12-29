@@ -1,6 +1,7 @@
 import '../cluster-orders.mjs?v=1'
-import {createGuide} from './guide.mjs?v=9'
-import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=8'
+import {walkHTML} from '../walk.mjs?v=1'
+import {createGuide} from './guide.mjs?v=10'
+import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=9'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -24,7 +25,7 @@ let lastSnapshot
 const lesson=()=>guide?.studying?state.course?.active:null
 function connect(){
   guide?.dispose()
-  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary})
+  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,diagram,snapshot})
 }
 async function readLibrary(){
   const response=await fetch('../listen/',{cache:'no-cache',signal:AbortSignal.timeout(8500)})
@@ -164,7 +165,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=7',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=8',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
@@ -204,10 +205,10 @@ window.addEventListener('focus',checkDate)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkDate()})
 
 function table(rows,caption='',highlight=-1){
-  return '<div class="tablebox"><table>'+(caption?'<caption>'+escape(caption)+'</caption>':'')+
+  return '<div class="tablebox'+(rows[0].length>=4?' compact-records':'')+'"><table>'+(caption?'<caption>'+escape(caption)+'</caption>':'')+
     '<thead><tr>'+rows[0].map(s=>'<th scope="col">'+escape(s)+'</th>').join('')+
     '</tr></thead><tbody>'+rows.slice(1).map((r,i)=>(i===highlight?'<tr class="changed">':'<tr>')+
-      r.map(v=>'<td>'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+      r.map((v,j)=>'<td data-column="'+escape(rows[0][j])+'">'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
 }
 function snapshot(group){
   if(!group)return ''
@@ -433,7 +434,8 @@ const fold=(name,content)=>content?'<details class="help"><summary>'+escape(name
 const paragraph=s=>s?'<p>'+escape(s)+'</p>':''
 function diagram(c){
   const v=c.visual
-  if(v?.kind==='pg-order-positions')return '<cluster-orders></cluster-orders>'
+  if(v?.kind==='pg-order-positions')return '<cluster-orders></cluster-orders>'+(v.walk?walkHTML(v):'')
+  if(v?.walk)return walkHTML(v)
   if(!Array.isArray(v?.lanes))return ''
   return '<figure class="diagram"><figcaption>'+escape(v.caption)+'</figcaption>'+v.lanes.filter(l=>Array.isArray(l.steps)).map(l=>
     '<div class="lane"><b>'+escape(l.label)+'</b><div class="flow'+(l.parallel?' parallel':'')+'">'+
@@ -456,16 +458,17 @@ function studyNotes(c){
   const p=c.practice, interview=c.interview
   const practice=p?.answer?paragraph(p.setup)+fold('Пример и исходные данные',p.example?code(p.example):'')+
     '<h3>'+escape(p.question)+'</h3>'+fold('Подсказка',paragraph(p.hint))+
-    fold('Сверить решение',code(p.answer)+paragraph(p.explanation)):''
+    fold('Сверить решение',code(p.answer)+paragraph(p.explanation)+diagram(p)):''
   return fold('Что записать в тетрадь',note)+
-    fold('Как ответить на собеседовании',interview?'<p><b>'+escape(interview.question)+'</b></p>'+paragraph(interview.answer):'')+
+    fold('Как ответить на собеседовании',interview?'<p><b>'+escape(interview.question)+'</b></p>'+paragraph(interview.answer)+diagram(interview):'')+
     fold('Ещё задача по теме · '+(p?.dialect||'практика'),practice)
 }
 
 function showLesson(){
   const a=lesson(), c=a.card, quiz=hasQuiz(c)
   // Keep the saved question and answer order. Refresh only the worked example.
-  const explanation=c.id==='postgresql-cluster'&&cards.get(c.id)?.visual?.kind==='pg-order-positions'?cards.get(c.id):c
+  const current=cards.get(c.id)
+  const explanation=current?.question===c.question ? current : c
   const show=html=>$('stage').innerHTML='<p class="kicker">'+
     (a.review||guide.block?.kind==='drill'?'Повторение':'Тема справочника')+'</p><h2>'+escape(explanation.title)+'</h2>'+html
   if(a.step==='read'){
@@ -479,8 +482,9 @@ function showLesson(){
       (a.mark?'Верно':'Разберём ошибку')+' · повтор без баллов'):'Самопроверка · без баллов'
     show(question+(quiz&&!a.mark?paragraph('Твой выбор — '+c.today.options[a.value]):'')+
       '<div class="feedback '+(a.mark?'good':'warm')+'"><b>'+mark+'</b>'+paragraph(c.answer)+'</div>'+
+      diagram(explanation.today?.visual?explanation.today:explanation)+
       (a.first&&a.mark<2?'<p class="footline">Тема попадёт в очередь на повторение завтра.</p>':'')+
-      fold('Открыть разбор со схемой',theory(explanation))+studyNotes(explanation)+
+      fold('Вернуться к исходному примеру урока',theory(explanation))+studyNotes(explanation)+
       primary('backToDay',guide.block.kind==='drill'?'Дальше':'Дальше по плану'))
     $('backToDay').onclick=()=>guide.lessonDone()
     return

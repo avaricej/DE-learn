@@ -1,4 +1,5 @@
 import './cluster-orders.mjs?v=1'
+import {walkHTML} from './walk.mjs?v=1'
 const search = document.querySelector('#search');
 const section = document.querySelector('#section');
 const topic = document.querySelector('#topic');
@@ -42,10 +43,14 @@ function renderExampleTable({ caption, columns, rows }) {
   const body = table.createTBody();
   for (const values of rows) {
     const row = body.insertRow();
-    row.append(...values.map(value => element('td', value)));
+    row.append(...values.map((value,i) => {
+      const td=element('td', value);
+      td.dataset.column=columns[i];
+      return td;
+    }));
   }
   const wrapper = document.createElement('div');
-  wrapper.className = 'example-table';
+  wrapper.className = 'example-table' + (columns.length>=4?' compact-records':'');
   wrapper.append(table);
   return wrapper;
 }
@@ -71,8 +76,14 @@ function renderIndexDemo() {
   return root;
 }
 
-function renderVisual({ caption, lanes, kind }) {
-  if (kind === 'pg-order-positions') return document.createElement('cluster-orders');
+function renderVisual(visual) {
+  const { caption, lanes, kind } = visual;
+  if (visual.walk || kind === 'pg-order-positions') {
+    const holder = document.createElement('div');
+    if (kind === 'pg-order-positions') holder.append(document.createElement('cluster-orders'));
+    if (visual.walk) holder.insertAdjacentHTML('beforeend', walkHTML(visual));
+    return holder;
+  }
   if (kind === 'order-indexes' && document.querySelector('#index-demo')) return renderIndexDemo();
   const figure = document.createElement('figure');
   figure.className = 'study-visual';
@@ -178,6 +189,7 @@ function renderInterview(card, quiz) {
   const response = quiz ? disclosure('Показать ответ для собеседования', answer) : element('p', answer);
   response.className = 'interview-answer';
   section.append(element('h3', 'На собеседовании'), prompt, response);
+  if (card.interview.visual) (quiz ? response : section).append(renderVisual(card.interview.visual));
   appendExamples(quiz ? response : section, examples, card.practice);
   if (card.interview.note) {
     (quiz ? response : section).append(disclosure('Что уточнить на собеседовании', card.interview.note));
@@ -201,8 +213,15 @@ function renderCard(card, quiz, mockOnly = false) {
 
   if (quiz) {
     const solution = disclosure('Показать ответ', card.answer);
-    if (card.visual?.kind === 'order-indexes') solution.append(renderVisual(card.visual));
-    appendExamples(solution, card.examples ?? card.interview?.examples, card.practice);
+    const diagram = card.today?.visual ?? card.visual;
+    if (diagram) solution.append(renderVisual(diagram));
+    if (card.examples) appendExamples(solution, card.examples, card.practice);
+    else if (card.interview?.examples) {
+      const related=element('details');
+      related.append(element('summary','Дополнительные примеры по теме'));
+      appendExamples(related,card.interview.examples,card.practice);
+      solution.append(related);
+    }
     article.append(
       element('h3', 'Вопрос'),
       element('p', card.question),
@@ -256,8 +275,10 @@ function renderCard(card, quiz, mockOnly = false) {
     if (quiz) {
       const solution = element('details');
       solution.append(element('summary', 'Ответ на практику'), codePanel(answer, dialect, explanation));
+      if(card.practice.visual) solution.append(renderVisual(card.practice.visual));
       article.append(
         element('h3', 'Практика · ' + dialect),
+        ...(card.practice.scenario ? [element('p',card.practice.scenario)] : []),
         element('p', question),
         disclosure('Подсказка к практике', hint),
         solution,
@@ -363,7 +384,7 @@ function renderReview(article, item, count, quiz) {
 }
 
 async function start() {
-  const response = await fetch('./cards.json?v=cluster1', { cache: 'no-cache' });
+  const response = await fetch('./cards.json?v=walk1', { cache: 'no-cache' });
   if (!response.ok) throw new Error('Не удалось загрузить карточки');
   const cards = await response.json();
   const dbQuestions = cards.flatMap(card => (card.dbMock ?? []).map(item => ({
