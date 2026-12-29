@@ -1,3 +1,5 @@
+import {calendarSlots} from '../calendar/slots.mjs?v=1'
+import {validEnglish} from './english.mjs?v=1'
 // Daily blocks are independent of the quiz and of SQLka's own checkboxes.
 export const names={
   topic:'КУРС · одна тема', drill:'Повторение тем', quiz:'Пять заданий', mentor:'Курс ментора',
@@ -56,17 +58,17 @@ export function safeUrl(raw){
 }
 export function planFor(config,date,weeks){
   const day=weekday(date), plan=[], counts={}
-  let t=config.mode==='calendar'&&day===5?600:540
+  let t=config.mode==='calendar'&&day>=5?600:540
   function add(kind,min,other={}){
     const n=counts[kind]=(counts[kind]||0)+1
     plan.push({key:kind+n,kind,min,title:names[kind],...other})
   }
   const cycle=['python','sql','python','sql','python','sql','python'][day]
+  const extra=config.extra.filter(x=>!x.disabled&&(x.when==='all'||(x.when==='work'&&day<5)||x.when===date||x.when===String(day)))
+  const personal=extra.find(x=>x.kind==='english')
   if(config.mode==='calendar'){
-    const label={m:'mentor',p:'pc',u:'hse',v:'search',r:'apply',h:'interviews',a:'english',c:'promo',l:'plan'}
-    const blocks=weeks[config.week]?.[day]||''
-    ;[...blocks].forEach((k,i)=>{
-      const duration=day===5&&i===2?30:60
+    const label={m:'mentor',p:'pc',u:'hse',v:'search',r:'apply',h:'interviews',a:'english',c:'promo',l:'plan',t:'rest',o:'lunch'}
+    for(const [k,duration] of calendarSlots(weeks[config.week],day,!personal)){
       if('bsy'.includes(k)){
         if(!counts.quiz)add('quiz',15)
         else add('drill',15)
@@ -79,25 +81,35 @@ export function planFor(config,date,weeks){
         }else add(cycle,duration)
         if(k==='x')add('pc',30)
       }else if(label[k])add(label[k],duration)
-      if(i<blocks.length-1)i===2?add('lunch',60):add('rest',15)
-    })
+    }
   }else if(config.mode!=='own'){
     add('topic',15)
     add('quiz',15)
     add('rest',10)
     if(config.mode==='short'){
-      add('mentor',20);add('pc',30)
+      add('mentor',20);add('pc',personal?30:20)
+      if(!personal)add('english',10)
     }else{
       add('mentor',45);add('drill',15);add('rest',20);add('pc',60);add('lunch',60)
-      add('mock',45,{subject:day%2?'SQL':'Базы данных'});add('rest',15);add('errors',30)
-      add(cycle,20);add(day%2?'audio':'english',10)
+      add('mock',45,{subject:day%2?'SQL':'Базы данных'});add('rest',15)
+      add('errors',day%2&&!personal?20:30)
+      add(cycle,20)
+      if(day%2)add('audio',10)
+      if(!personal)add('english',10)
     }
   }
-  for(const x of config.extra){
-    if(x.disabled||!(x.when==='all'||(x.when==='work'&&day<5)||x.when===date||x.when===String(day)))continue
+  for(const x of extra){
     const {kind,min,title,key,url,task}=x
+    if(kind==='english'&&counts.english&&config.mode!=='own'){
+      // Honour an existing personal lesson even on a calendar day with English.
+      if(x===personal)Object.assign(plan.find(b=>b.kind==='english'),{min,title,key,url,task})
+      continue
+    }
     add(kind,min,{key,title,url,task})
   }
+  const session=config.days?.[date]?.english
+  const english=plan.find(b=>b.kind==='english')
+  if(english&&session?.mode===config.mode&&[10,45].includes(session.minutes))english.min=session.minutes
   return plan.map(item=>{
     const start=t
     t+=item.min
@@ -144,5 +156,5 @@ export function validWorkspace(ws){
       (ws.pcIntro.at==null||typeof ws.pcIntro.at==='string'))&&
     ws.extra.every(x=>Object.hasOwn(names,x.kind)&&/^extra-[\w-]+$/.test(x.key)&&
       typeof x.title==='string'&&Number.isSafeInteger(x.min)&&x.min>=1&&x.min<=240&&typeof x.when==='string')&&
-    Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills))
+    Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills)&&validEnglish(d.english))
 }

@@ -228,6 +228,11 @@ a.out{display:block;padding:12px 14px;text-align:center;text-decoration:none;bor
 #quick button,.resources a{padding:9px 11px;font-size:14px;min-height:42px}
 #tryCode{font:16px/1.45 ui-monospace,Consolas,monospace}
 #episode,#chatStatus{font-size:15px;color:var(--dim);margin-top:9px}
+.engControls{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.engControls button:last-child{color:var(--green);margin-left:auto}
+#engTime{margin-top:6px}
+#stage [aria-current=step]{font-weight:700;color:var(--green)}
+#stage #engNext{margin-top:16px}
 #stage textarea{margin-top:6px}
 #stage p,#stage h3,#stage .kicker{overflow-wrap:anywhere}
 #settings .quiet{font-size:13px}

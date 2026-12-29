@@ -1,5 +1,5 @@
-import {createGuide} from './guide.mjs?v=6'
-import {coursePrompt,validWorkspace} from './day.mjs?v=5'
+import {createGuide} from './guide.mjs?v=7'
+import {coursePrompt,validWorkspace} from './day.mjs?v=6'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -148,7 +148,7 @@ async function syncProgress(){
             state.workspace.week=Number(localStorage.getItem('scheduleMode'))
             render()
           }
-          if(ready&&scope==='listen'&&['audio','english'].includes(guide.block?.kind))guide.draw()
+          if(ready&&scope==='listen'&&guide.block?.kind==='audio')guide.draw()
         }
       }})
     }catch{$('deviceSync').textContent='Синхронизация недоступна. Продолжай на этом устройстве.'}
@@ -163,7 +163,7 @@ $('gate').onsubmit=async event=>{
   $('gateMsg').textContent=''
   let phase='network'
   try{
-    const res=await fetch('lessons.dat?v=5',{cache:'no-cache'})
+    const res=await fetch('lessons.dat?v=6',{cache:'no-cache'})
     if(!res.ok)throw Error('download')
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')

@@ -4,6 +4,7 @@ import {blank,plus,prepare,record,proceed,bank,tally} from './engine.mjs'
 import {catalog,begin,assess,hasQuiz,unseen,recommend,dueTopics,switchStudy,reviewCandidate,validCourse} from './course.mjs'
 import {planFor,pick,setupDay,complete,resume,validWorkspace,safeUrl,timerLeft,progress,interviewRounds,coursePrompt} from './day.mjs'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs'
+import {englishSession,englishSteps} from './english.mjs'
 assert.match(coursePrompt(),/Выбери одну следующую тему/)
 assert.equal(coursePrompt(''),'')
 assert.equal(coursePrompt('   '),'')
@@ -40,9 +41,9 @@ const day=setupDay(old,date),ws=old.workspace
 assert.ok(validWorkspace(ws))
 const plan=planFor(ws,date,[])
 assert.equal(plan.at(-1).end,900)
-assert.deepEqual(progress(day,plan),[0,9])
+assert.deepEqual(progress(day,plan),[0,10])
 complete(day,'rest1')
-assert.deepEqual(progress(day,plan),[0,9])
+assert.deepEqual(progress(day,plan),[0,10])
 resume(day,'rest1')
 day.focus=null
 assert.equal(pick(day,plan).kind,'topic')
@@ -53,6 +54,16 @@ assert.equal(pick(day,plan).kind,'rest')
 resume(day,'quiz1')
 assert.equal(pick(day,plan).kind,'quiz')
 assert.deepEqual(setupDay(old,plus(date,1)).done,[])
+for(let i=0;i<7;i++){
+ const date=plus('2026-12-21',i)
+ for(const mode of ['short','vacation']){
+   const daily=planFor({...ws,mode},date,[])
+   assert.equal(daily.at(-1).end,mode==='short'?630:900)
+   assert.deepEqual(daily.filter(b=>b.kind==='english').map(b=>b.min),[10])
+   assert.equal(daily.some(b=>b.kind==='audio'),mode==='vacation'&&i%2===1)
+   assert.equal(daily.filter(b=>['rest','lunch'].includes(b.kind)).reduce((s,b)=>s+b.min,0),mode==='short'?10:105)
+ }
+}
 ws.mode='short'
 assert.equal(planFor(ws,date,[]).at(-1).end,630)
 ws.mode='calendar'
@@ -60,8 +71,43 @@ const weeks=[['bmuuuu','sxuuuu','bmuuuu','sxuuuu','bmuuuu','spv']]
 ws.week=0
 for(let i=0;i<7;i++){
  const cal=planFor(ws,plus('2026-12-21',i),weeks)
- assert.equal(cal.at(-1)?.end,i===6?undefined:i===5?780:1020)
+ assert.equal(cal.at(-1)?.end,i===6?610:i===5?780:1020)
+ assert.deepEqual(cal.filter(b=>b.kind==='english').map(b=>b.min),[10])
 }
+const withEnglish=[['bmmppa','smmpbv','bmmppa','smmpbv','bmmppa','sca']]
+for(const [i,length] of [60,10,60,10,60,30,10].entries()){
+  const date=plus('2026-12-21',i)
+  const cal=planFor(ws,date,withEnglish)
+  assert.deepEqual(cal.filter(b=>b.kind==='english').map(b=>b.min),[length])
+  const custom=planFor({...ws,extra:[{kind:'english',min:15,title:'Английский',key:'extra-en',when:'all'}]},date,withEnglish)
+  assert.deepEqual(custom.filter(b=>b.kind==='english').map(b=>b.key),['extra-en'])
+}
+for(const duration of [10,20,30,45,60])for(const review of [true,false]){
+  const steps=englishSteps(duration,review)
+  assert.equal(steps.reduce((s,x)=>s+x.min,0),duration)
+  assert.equal(steps[0].id,review?'review':'listen')
+  assert.equal(steps.at(-1).id,'note')
+}
+const sessions=blank()
+const first=setupDay(sessions,date)
+const tracker=sessions.workspace
+const {session}=englishSession(tracker,date)
+assert.equal(session.index,0)
+Object.assign(session,{step:'check',minutes:45,mode:'vacation',phrase:'Can we meet earlier?'})
+assert.equal(englishSession(JSON.parse(JSON.stringify(tracker)),date).session.step,'check')
+assert.ok(validWorkspace(tracker))
+assert.equal(planFor(tracker,date,[]).find(x=>x.kind==='english').min,45)
+assert.equal(planFor({...tracker,mode:'short'},date,[]).at(-1).end,630)
+const later=plus(date,1)
+setupDay(sessions,later)
+assert.equal(englishSession(tracker,later).session.index,0)
+assert.equal(planFor(tracker,later,[]).find(x=>x.kind==='english').min,10)
+first.english.finished=true
+const afterBreak=plus(date,4)
+setupDay(sessions,afterBreak)
+const after=englishSession(tracker,afterBreak)
+assert.equal(after.session.index,1)
+assert.equal(after.previous.phrase,session.phrase)
 ws.mode='own'
 ws.extra.push({key:'extra-demo',kind:'custom',title:'Тест',min:25,when:date})
 assert.equal(planFor(ws,date,[]).length,1)

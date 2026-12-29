@@ -1,4 +1,5 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=5'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=6'
+import {drawEnglish} from './english.mjs?v=1'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
 import {localDate,tally,prepare} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
@@ -43,12 +44,13 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     commit()
   }
   function jumpKind(kind){
-    const to=plan.find(x=>x.kind===kind&&!d.done.includes(x.key))
+    const to=plan.find(x=>x.kind===kind&&(!d.done.includes(x.key)||kind==='english'))
     if(to)jump(to.key)
     else add(kind,true)
   }
   function finish(skip=false){
     if(!block)return
+    if(block.kind==='english'&&d.english)d.english.finished=!skip
     complete(d,block.key,skip)
     commit()
   }
@@ -66,6 +68,16 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       save()
     }
     plan=planFor(ws,date,data.weeks)
+    if(location.hash==='#english'){
+      window.history.replaceState(null,'',location.pathname+location.search)
+      const target=plan.find(x=>x.kind==='english')
+      if(target){
+        d.focus=target.key
+        save()
+      }else{
+        $('shortcuts').open=true
+      }
+    }
     block=pick(d,plan)
     if(switchStudy(state,block?.kind==='drill',date))save()
     const active=state.course?.active
@@ -139,7 +151,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     timer()
     const panel=$('overviewBody')
     panel.innerHTML='<div class="flex"><h2>План на день</h2><button class="quiet" id="hidePlan">Закрыть план</button></div>'+
-      '<p class="footline">'+e(modes[ws.mode])+' · '+plan.reduce((s,x)=>s+x.min,0)+' мин с перерывами</p>'+
+      '<p class="footline">'+e(modes[ws.mode].split(' · ')[0])+' · '+plan.reduce((s,x)=>s+x.min,0)+' мин с перерывами</p>'+
       plan.map(x=>'<button class="line'+(block===x?' current':'')+'" data-go="'+e(x.key)+'"><time>'+clock(x.start)+'</time><span>'+e(label(x))+'</span><small>'+
       (d.done.includes(x.key)?'✓':d.skip.includes(x.key)?'Пропуск':x.min+' мин')+'</small></button>').join('')
     for(const b of panel.querySelectorAll('[data-go]'))b.onclick=()=>jump(b.dataset.go)
@@ -421,15 +433,14 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     if(k==='mentor')watch('mentorTopic',d.inputs,topicKey)
   }
   let audioLibrary
-  async function audio(kind){
-    const english=kind==='english'
+  async function audio(){
     const key='de-listen-v1'
     const current=block
-    $('stage').innerHTML=title(names[kind],english?'Перескажи короткий фрагмент':'Выбери одну идею')+
-      p(english?'Послушай 2–3 минуты. Перескажи смысл двумя фразами. Сверь с субтитрами и запиши одно новое выражение.':'Прослушай предложенный отрывок. Сформулируй одну идею, которую можно проверить на практике.')+
+    $('stage').innerHTML=title(names.audio,'Выбери одну идею')+
+      p('Прослушай предложенный отрывок. Сформулируй одну идею, которую можно проверить на практике.')+
       '<div id="episode" role="status">Подбираю выпуск…</div>'+link('https://avaricej.github.io/DE-learn/listen/','Вся аудиотека')+
-      (english?link(source().english,'Мой ресурс для английского'):'')+noteField(kind,english?'Две фразы на английском':'Одна полезная идея')+buttons(e,'doneBlock','Закончить занятие')
-    watch('stopNote',ws.notes,kind)
+      noteField('audio','Одна полезная идея')+buttons(e,'doneBlock','Закончить занятие')
+    watch('stopNote',ws.notes,'audio')
     const el=$('episode')
     try{
       audioLibrary??=await readLibrary()
@@ -441,7 +452,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
         }catch{return new Set()}
       }
       const seen=played()
-      const row=audioLibrary.find(r=>!seen.has(r[0])&&(!english||r[5]===3))
+      const row=audioLibrary.find(r=>!seen.has(r[0]))
       if(!row){el.textContent='В этой подборке всё прослушано. Для повторения открой аудиотеку.';return}
       const [n,id,,,,,name,who,benefit,,range]=row
       const at=range?range.split('–')[0].split(':').reduce((v,s)=>v*60+Number(s),0):0
@@ -474,7 +485,9 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     else if(['sql','python'].includes(k))lab(k)
     else if(k==='mock')mock()
     else if(k==='errors')errors()
-    else if(k==='english'||k==='audio')audio(k)
+    else if(k==='english')drawEnglish({pack:data.english,ws,date,day:d,block,personal:source().english,
+      save,finish,refresh:render,escape:e,link})
+    else if(k==='audio')audio()
     else if(k==='topic'||k==='drill'){
       $('stage').innerHTML=title(names[k],catalog().size?'На сегодня всё повторили':'Справочник пока недоступен')+
         p(catalog().size?'Следующие карточки появятся по мере повторения. Любую можно открыть вручную.':'Повтори загрузку в разделе «КУРС» или перейди к следующему шагу.')+buttons(e,'doneBlock','Дальше')
@@ -488,7 +501,10 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       const row=ws.days[key]
       const inputs=Object.entries(row.inputs).filter(([,v])=>v&&v!=='started')
       const list=inputs.map(([k,v])=>p((k.startsWith('mentor:')?'Тема ментора':k.startsWith('fix:')?'Разбор':k.endsWith(':hard')?'Сложный вопрос':'Мок')+' · '+v)).join('')
-      return fold(key+' · шагов с перерывами — '+row.done.length,list)
+      const en=row.english
+      const practice=en?p('Английский · '+data.english.units[en.index%data.english.units.length].title+
+        (en.finished?' · готово':' · не закончено'))+(en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):''):''
+      return fold(key+' · шагов с перерывами — '+row.done.length,list+practice)
     }).join('')
     const current=d.inputs[d.lastMock]
     body.insertAdjacentHTML('beforeend',p('Проекты · '+projectPosition(state,route).done+' из '+route.steps.length+' шагов. '+(current?'Последний мок · '+current+' / 10.':''))+notes)
