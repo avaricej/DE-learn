@@ -18,8 +18,8 @@
   umask 077
   mkdir -m 700 /opt/de-learn-sync
   cd /opt/de-learn-sync
-  curl -fSs --max-time 60 -o sync.tar.gz https://avaricej.github.io/DE-learn/sync-server/de-learn-sync-v2.tar.gz
-  echo '01f7a94d36caec866818c2ef8bb74d2eda5a5d6c0d2d40f011f64e2610e6a4b1  sync.tar.gz' | sha256sum -c -
+  curl -fSs --max-time 60 -o sync.tar.gz https://avaricej.github.io/DE-learn/sync-server/de-learn-sync-v3.tar.gz
+  echo '94a22a472dc6968744398b6a7e802d772a959cb908ec3e2e1259703100bca653  sync.tar.gz' | sha256sum -c -
   tar -xzf sync.tar.gz api.mjs manage.sh sync.caddy routes.py
   bash manage.sh check
 )
@@ -29,23 +29,23 @@
 
 Если GitHub Pages недоступен с сервера, положи прилагаемый архив в `/opt/de-learn-sync/sync.tar.gz` через SFTP. Выполни тот же блок без `mkdir` и `curl`. Сохрани строку проверки SHA-256.
 
-### Если проверка первой версии остановилась на import
+### Если проверка версии 1 или 2 остановилась до установки
 
-Если в предыдущей версии архив прошёл проверку, а команда `check` остановилась на сообщении «Есть import или wildcard», обнови только два файла установщика в уже созданной папке. Не запускай блок начальной установки второй раз.
+Если архив прошёл проверку, но установщик остановился при проверке import или сравнении предварительной конфигурации, обнови только два файла установщика в уже созданной папке. Не запускай блок начальной установки второй раз.
 
 ```bash
 (
   set -eu
   umask 077
   cd /opt/de-learn-sync
-  curl -fsS --max-time 60 https://avaricej.github.io/DE-learn/sync-server/de-learn-sync-v2.tar.gz -o sync-v2.tar.gz
-  echo '01f7a94d36caec866818c2ef8bb74d2eda5a5d6c0d2d40f011f64e2610e6a4b1  sync-v2.tar.gz' | sha256sum -c -
-  tar -xzf sync-v2.tar.gz manage.sh routes.py
+  curl -fsS --max-time 60 https://avaricej.github.io/DE-learn/sync-server/de-learn-sync-v3.tar.gz -o sync-v3.tar.gz
+  echo '94a22a472dc6968744398b6a7e802d772a959cb908ec3e2e1259703100bca653  sync-v3.tar.gz' | sha256sum -c -
+  tar -xzf sync-v3.tar.gz manage.sh routes.py
   bash manage.sh check
 )
 ```
 
-Вторая версия допускает прямое подключение отдельных файлов с абсолютным путём внутри `/config/`. Она сравнивает действующие настройки с результатом `caddy adapt`, учитывая подключённые файлы. В пробной конфигурации должен появиться только один новый маршрут для sync.sqlka.ru. Общие маршруты, шаблоны адресов, уже занятый поддомен и другие изменения останавливают проверку. Конфигурация при `check` остаётся прежней. Если проверка завершилась с ошибкой, не переходи к запуску.
+Третья версия допускает прямое подключение отдельных файлов с абсолютным путём внутри `/config/`. Она сравнивает действующие настройки с результатом `caddy adapt`, учитывая подключённые файлы. В пробной конфигурации должен появиться только один новый маршрут для sync.sqlka.ru. Проверка учитывает автоматическое добавление имени в список TLS, перенумерацию групп с сохранением состава и различие пути скрытого Caddyfile при чтении из стандартного ввода. Действующий файл и настройки Caddy по-прежнему должны точно совпадать после преобразования в JSON. Общие маршруты, шаблоны адресов, уже занятый поддомен и другие изменения останавливают проверку. Конфигурация при `check` остаётся прежней. Если проверка завершилась с ошибкой, не переходи к запуску.
 
 ## 3. Запусти сервис отдельно
 

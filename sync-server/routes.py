@@ -3,6 +3,7 @@ import json
 import re
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 HOST = "sync.sqlka.ru"
@@ -29,8 +30,69 @@ def routes(config):
             yield server, route
 
 
+def verify_input(live, preview):
+    # Caddy file_server automatically hides the input config. For "-" the
+    # adapter records a different source name. Only that entry may differ.
+    if live == preview:
+        return
+    def handlers(doc):
+        def visit(row):
+            for item in row.get("handle", []):
+                if item.get("handler") == "file_server":
+                    yield item
+                elif item.get("handler") == "subroute":
+                    for child in item.get("routes", []):
+                        yield from visit(child)
+        for _, row in routes(doc):
+            yield from visit(row)
+
+    copy = deepcopy(preview)
+    for original, sample in zip(handlers(live), handlers(copy)):
+        disk, pipe = original.get("hide", []), sample.get("hide", [])
+        if len(disk) != len(pipe):
+            continue
+        for i, (a, b) in enumerate(zip(disk, pipe)):
+            if a == "/etc/caddy/Caddyfile" and b.rsplit("/", 1)[-1] in ("-", "Caddyfile"):
+                pipe[i] = a
+    require(live == copy, "Действующие настройки отличаются от предварительной проверки.")
+
+
+def route_groups(doc):
+    # Caddy assigns group0, group1, ... while parsing. Preserve each partition
+    # of mutually exclusive routes, even when the generated IDs are different.
+    names = {}
+
+    def visit(row):
+        name = row.get("group")
+        if isinstance(name, str) and re.fullmatch(r"group[0-9]+", name):
+            row["group"] = names.setdefault(name, len(names))
+        for handler in row.get("handle", []):
+            if handler.get("handler") == "subroute":
+                for child in handler.get("routes", []):
+                    visit(child)
+    for _, row in routes(doc):
+        visit(row)
+
+
+def check_tls(before, after):
+    # A new HTTPS name may join one existing certificate policy. Never allow
+    # changes to the issuers, other sites or the priority of the policies.
+    def policies(doc):
+        return doc["apps"].get("tls", {}).get("automation", {}).get("policies", [])
+    changed = False
+    for old, new in zip(policies(before), policies(after)):
+        was = old.get("subjects", [])
+        now = new.get("subjects", [])
+        if was != now:
+            require(not changed and was and HOST not in was and sorted(was + [HOST]) == sorted(now),
+                    "Список адресов TLS изменился помимо добавления sync.sqlka.ru.")
+            new["subjects"] = was
+            changed = True
+
+
 def verify_delta(before, after, single):
     """Compare entire adapted configs, including routes hidden behind imports."""
+    before, after = deepcopy(before), deepcopy(after)
     for _, route in routes(before):
         match = route.get("match")
         require(match, "Общий маршрут без имени сайта. Проверьте Caddy вручную.")
@@ -47,6 +109,9 @@ def verify_delta(before, after, single):
     require(len(matches) == 1, "У нового адреса не получился отдельный маршрут.")
     server, route = matches[0]
     server["routes"].remove(route)
+    route_groups(before)
+    route_groups(after)
+    check_tls(before, after)
     require(after == before, "Изменились другие настройки Caddy. Подключение отменено.")
 
 
@@ -73,8 +138,7 @@ def check():
     before = adapt(base)
     after = adapt(base + suffix)
     live = read_json("wget", "-q", "-T", "5", "-O", "-", "http://127.0.0.1:2019/config/", data=b"")
-    require(live == (before if current == base else after),
-            "Действующие настройки отличаются от предварительной проверки.")
+    verify_input(live, before if current == base else after)
     verify_delta(before, after, adapt(block))
     print("OK. Существующие маршруты сохранены, sync.sqlka.ru проверен отдельно.")
 
