@@ -1,5 +1,7 @@
 import {calendarSlots} from '../calendar/slots.mjs?v=1'
 import {validEnglish} from './english.mjs?v=3'
+import {validMandarin} from './mandarin.mjs?v=1'
+import {mandarinChoices} from '../calendar/mandarin.mjs?v=1'
 import {validReviews} from './mock.mjs?v=1'
 // Daily blocks are independent of the quiz and of SQLka's own checkboxes.
 export const names={
@@ -9,7 +11,7 @@ export const names={
   apply:'Отклик', interviews:'Разбор собеседования', promo:'Продвижение SQLka', plan:'Планы на неделю',
   rest:'Перерыв', lunch:'Обед и прогулка', business:'Бизнес-практикум', custom:'Своё занятие'
 }
-export const modes={vacation:'Каникулы · 6 ч с перерывами',short:'Лёгкий день · 90 мин',calendar:'По календарю DE-learn',own:'Свой план'}
+export const modes={vacation:'Каникулы · основа 6 ч',short:'Лёгкий день · основа 90 мин',calendar:'По календарю DE-learn',own:'Свой план'}
 export const clock=min=>String(Math.floor(min/60)%24).padStart(2,'0')+':'+String(min%60).padStart(2,'0')
 export const weekday=date=>(new Date(date+'T12:00:00').getDay()+6)%7
 export const pause=k=>k==='rest'||k==='lunch'
@@ -82,7 +84,7 @@ export function safeUrl(raw){
   }catch{}
   return ''
 }
-export function planFor(config,date,weeks){
+export function planFor(config,date,weeks,mandarin=0){
   const day=weekday(date), plan=[], counts={}
   let t=config.mode==='calendar'&&day>=5?600:540
   function add(kind,min,other={}){
@@ -133,6 +135,9 @@ export function planFor(config,date,weeks){
     }
     add(kind,min,{key,title,url,task})
   }
+  // Only append to the existing plan. Keep every earlier key and time intact.
+  if(mandarin>0&&mandarinChoices.includes(mandarin))
+    add('mandarin',mandarin,{title:'Китайский · мандарин'})
   const session=config.days?.[date]?.english
   const english=plan.find(b=>b.kind==='english')
   if(english&&session?.mode===config.mode&&[10,45].includes(session.minutes))english.min=session.minutes
@@ -182,5 +187,5 @@ export function validWorkspace(ws){
       (ws.pcIntro.at==null||typeof ws.pcIntro.at==='string'))&&
     ws.extra.every(x=>Object.hasOwn(names,x.kind)&&/^extra-[\w-]+$/.test(x.key)&&
       typeof x.title==='string'&&Number.isSafeInteger(x.min)&&x.min>=1&&x.min<=240&&typeof x.when==='string')&&
-    Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills)&&validEnglish(d.english)&&validEnglish(d.previousEnglish))
+    Object.values(ws.days).every(d=>Array.isArray(d.done)&&Array.isArray(d.skip)&&obj(d.inputs)&&Array.isArray(d.drills)&&validEnglish(d.english)&&validEnglish(d.previousEnglish)&&validMandarin(d.mandarin))
 }

@@ -1,4 +1,6 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=11'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=cn1'
+import {mandarinMinutes,mandarinOptions,mandarinKey,setMandarinMinutes} from '../calendar/mandarin.mjs?v=1'
+import {drawMandarin} from './mandarin.mjs?v=1'
 import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=1'
 import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=3'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
@@ -27,7 +29,7 @@ const option=(e,v,l)=>'<option value="'+e(v)+'">'+e(l)+'</option>'
 const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' →</button>'
 
 export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,diagram,snapshot}){
-  let date,ws,d,plan,block,interval,exercise
+  let date,ws,d,plan,block,interval,exercise,cnLength
   const route=projectPlan(data.pc)
   const source=()=>({...data.links,...ws.links})
   const link=(url,label)=>safeUrl(url)?'<a class="out" href="'+e(safeUrl(url))+'" target="_blank" rel="noopener noreferrer">'+e(label)+' ↗</a>':''
@@ -45,6 +47,11 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     commit()
   }
   function jumpKind(kind){
+    if(kind==='mandarin'){
+      if(cnLength)jump('mandarin1')
+      else {settings();$('settings').hidden=false;$('cnLength').focus()}
+      return
+    }
     const to=plan.find(x=>x.kind===kind&&(!d.done.includes(x.key)||kind==='english'))
     if(to)jump(to.key)
     else add(kind,true)
@@ -52,6 +59,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
   function finish(skip=false){
     if(!block)return
     if(block.kind==='english'&&d.english)d.english.finished=!skip
+    if(block.kind==='mandarin'&&!skip)(d.mandarin??={}).minutes=block.min
     complete(d,block.key,skip)
     commit()
   }
@@ -68,7 +76,18 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       if(ws.mode==='calendar')ws.week=chooseWeek()
       save()
     }
-    plan=planFor(ws,date,data.weeks)
+    const length=mandarinMinutes(date)
+    if(d.timer?.key==='mandarin1'&&d.timer.duration!==length)d.timer=null
+    if(!length&&d.focus==='mandarin1')d.focus=null
+    cnLength=length
+    plan=planFor(ws,date,data.weeks,length)
+    if(location.hash==='#mandarin'){
+      window.history.replaceState(null,'',location.pathname+location.search)
+      const target=plan.find(x=>x.kind==='mandarin')
+      if(target){d.focus=target.key;save()}
+      else {settings();$('settings').hidden=false}
+    }
+    updateChineseSettings()
     if(location.hash==='#english'){
       window.history.replaceState(null,'',location.pathname+location.search)
       const target=plan.find(x=>x.kind==='english')
@@ -130,6 +149,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     const t=d.timer?.key===block.key?d.timer:null
     const left=t&&timerLeft(t)?timerLeft(t)*1000:block.min*60000
     d.timer=t?.until&&timerLeft(t)?{key:block.key,left}:{key:block.key,until:Date.now()+left}
+    if(block.kind==='mandarin')d.timer.duration=block.min
     save();timer()
   }
   function timer(){
@@ -182,6 +202,28 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     $('extraName').required=!hide
   }
   $('type').onchange()
+  function updateChineseSettings(){
+    const cn=plan.find(x=>x.kind==='mandarin')
+    $('cnLength').innerHTML=mandarinOptions(cnLength)
+    $('cnWindow').textContent=cn?
+      clock(cn.start)+'–'+clock(cn.end)+' · после остальных занятий. На другие даты по умолчанию 30 минут.':
+      'Сегодня без китайского. На другие даты по умолчанию 30 минут.'
+  }
+  function changeChinese(minutes){
+    if(minutes===cnLength)return
+    const persisted=setMandarinMinutes(date,minutes)
+    render()
+    save()
+    if(!persisted) {
+      const notice=$('cnStatus')||$('cnWindow')
+      notice.textContent='Выбор доступен только в этой вкладке.'
+    }
+  }
+  function durationChanged(event){
+    if(date&&event.key===mandarinKey(date)&&mandarinMinutes(date)!==cnLength){render();save()}
+  }
+  window.addEventListener('storage',durationChanged)
+  $('cnLength').onchange=event=>changeChinese(Number(event.target.value))
   function settings(){
     $('mode').value=ws.mode
     $('weekBox').hidden=ws.mode!=='calendar'
@@ -236,7 +278,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       ...kind==='custom'?{title:$('extraName').value.trim(),url:safeUrl(raw),task:$('extraTask').value.trim()}:{} })
     $('extraForm').reset();$('type').onchange();$('overview').click()
   }
-  $('quick').innerHTML=list.filter(k=>!['custom','rest','lunch'].includes(k)).map(k=>'<button data-now="'+k+'">'+e(names[k])+'</button>').join('')
+  $('quick').innerHTML='<button data-now="mandarin">Китайский</button>'+list.filter(k=>!['custom','rest','lunch'].includes(k)).map(k=>'<button data-now="'+k+'">'+e(names[k])+'</button>').join('')
   for(const b of $('quick').querySelectorAll('button'))b.onclick=()=>jumpKind(b.dataset.now)
   const title=(k,t)=>'<p class="kicker">'+e(k)+'</p><h2>'+e(t)+'</h2>'
   const noteField=(key,caption='На чём остановился и с чего продолжить')=>
@@ -486,6 +528,8 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     else if(k==='errors')errors()
     else if(k==='english')drawEnglish({pack:data.english,ws,date,day:d,block,personal:source().english,
       save,finish,refresh:render,escape:e,link})
+    else if(k==='mandarin')drawMandarin({stage:$('stage'),ws,day:d,date,minutes:block.min,
+      otherMinutes:block.start-plan[0].start,save,change:changeChinese,escape:e})
     else if(k==='audio')audio()
     else if(k==='topic'||k==='drill'){
       $('stage').innerHTML=title(names[k],catalog().size?'На сегодня всё повторили':'Справочник пока недоступен')+
@@ -507,13 +551,17 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       const practice=recordings.map(en=>p('Английский · '+savedTitle(data.english,en)+
         (en.finished?' · готово':' · не закончено'))+(en.rating!=null?p('На слух · '+ratingText[en.rating]):'')+
         (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):'')).join('')
-      return fold(key+' · шагов с перерывами — '+row.done.length,list+practice)
+      const cn=row.mandarin
+      const chinese=cn&&(cn.note||cn.minutes)?p('Китайский'+(cn.minutes?' · план '+cn.minutes+' мин':'')+
+        (row.done.includes('mandarin1')?' · готово':row.skip.includes('mandarin1')?' · пропуск':' · в процессе')+
+        (cn.note?' · '+cn.note:'')):''
+      return fold(key+' · шагов с перерывами — '+row.done.length,list+practice+chinese)
     }).join('')
     const current=d.inputs[d.lastMock]
     body.insertAdjacentHTML('beforeend',p('Проекты · '+projectPosition(state,route).done+' из '+route.steps.length+' шагов. '+(current?'Последний мок · '+current+' / 10.':''))+notes)
   }
   return {startDay,bar,closePanels,finish,lessonDone,draw,projects,summary,jumpKind,
-    dispose(){clearInterval(interval)},
+    dispose(){clearInterval(interval);window.removeEventListener('storage',durationChanged)},
     get exercise(){return exercise},
     get block(){return block},
     get studying(){return block?.kind==='topic'||block?.kind==='drill'},

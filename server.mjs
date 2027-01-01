@@ -18,6 +18,8 @@ const assets = new Map([
   ['/today/guide.mjs', ['today/guide.mjs', 'text/javascript']],
   ['/today/mock.mjs', ['today/mock.mjs', 'text/javascript']],
   ['/today/projects.mjs', ['today/projects.mjs', 'text/javascript']],
+  ['/calendar/mandarin.mjs', ['calendar/mandarin.mjs', 'text/javascript']],
+  ['/today/mandarin.mjs', ['today/mandarin.mjs', 'text/javascript']],
   ['/calendar/', ['calendar/index.html','text/html']],
   ['/listen/', ['listen/index.html','text/html']],
   ['/prompts/', ['prompts/index.html','text/html']],
