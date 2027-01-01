@@ -43,10 +43,8 @@ preflight() {
   [[ $mount == "bind $cfg false" ]] || die 'Неожиданное монтирование Caddyfile.'
   mounted || die 'В контейнере и на диске разные Caddyfile.'
   grep -Eq '^sqlka\.ru[[:space:]]*\{' "$cfg" || die 'Не найден основной блок sqlka.ru.'
-  if grep -Eiq '^[[:space:]]*import[[:space:]]|\*\.sqlka\.ru' "$cfg"; then
-    die 'Есть import или wildcard. Сначала вручную проверьте маршруты.'
-  fi
   same_live || die 'Активная конфигурация Caddy отличается от файла или недоступна.'
+  python3 -B routes.py
 }
 check_dns() {
   python3 - <<'PY'
@@ -212,6 +210,7 @@ switch_route() {
   cmp -s "$after" "$cfg" && mounted || die 'Не удалось проверить записанный Caddyfile.'
   reload
   same_live || die 'Проверка применённой конфигурации не прошла.'
+  python3 -B routes.py
   sqlka_ok || die 'SQLka не ответила после изменения.'
   changing=0
   keep=1
