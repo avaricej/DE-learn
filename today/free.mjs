@@ -1,4 +1,6 @@
-import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=1'
+import {workshop} from './workshop.mjs?v=1'
+import {series,isScene} from './scene.mjs?v=1'
+import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=2'
 import {coursePrompt,safeUrl,interviewRounds} from './day.mjs?v=cn1'
 import {localDate,orderOf,isRight} from './engine.mjs?v=3'
 import {hasQuiz} from './course.mjs?v=3'
@@ -14,7 +16,7 @@ const pCount=n=>n+' '+(n%100>=11&&n%100<=14?'занятий':n%10===1?'заня�
 const descriptions={
   mentor:'Разобрать тему в «КУРС»',topic:'Карточки и самопроверка',sql:'Написать запрос',
   python:'Решить задачу',pc:'Продолжить пет-проект',mock:'Ответить вслух или в боте',
-  english:'Послушать интервью',mandarin:'Продолжить в CN',audio:'Выбрать выпуск',
+  english:'Сериал или интервью',mandarin:'Продолжить в CN',audio:'Выбрать выпуск',
   business:'Открыть практикум',custom:'Любое название и ссылка'
 }
 const heardKey='de-listen-v1'
@@ -53,6 +55,12 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     return english.indexOf(unitFor(english,{...session,index:next}))
   }
   let a,started=null,interval,release,entries=[],last,audio,version=0
+  const ui={f,e,p,heading,button,fold,show,begin,persist,leave,picker}
+  const packs=workshop(ui)
+  const scenes=series({...ui,episodes:data.english.episodes,link,source,redraw,current:()=>a})
+  const actions={...packs.actions,...scenes.actions}
+  const generated=x=>x.id.startsWith('set:')
+  const exercise=id=>packs.question(id)||tasks.get(id)
   function elapsed(){return a.ms+(started===null?0:Math.max(0,Date.now()-started))}
   function tick(){
     const label=stamp(Math.floor(elapsed()/1000)),running=started!==null
@@ -147,6 +155,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const list=drafts()
     show(heading('Чем займёмся?')+p('Тренируйся в своём темпе. Можно остановиться и вернуться сюда позже.')+
       button('suggest','Дай мне задание','primary')+
+      button('workshop','Задания от Codex','wide')+
       (list.length?'<h3>Можно продолжить</h3>'+list.map(resumeButton).join(''):'')+
       '<h3>Выбрать самому</h3><div class="freeGrid">'+Object.entries(areas).map(([k,label])=>
         '<button data-do="area" data-value="'+k+'"><b>'+e(label)+'</b><small>'+e(descriptions[k])+'</small></button>').join('')+
@@ -198,9 +207,10 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(start<0||start>=entries.length)start=0
     entries=entries.map(x=>({...x,kind}))
     const first=entries[start]
-    show(heading(areas[kind])+(kind==='topic'?button('suggest','Дай мне задание','primary')+p('Или найди карточку справочника и короткие задания ниже.'):
+    show(heading(areas[kind])+(kind==='english'?button('series','Посмотреть South Park или свой сериал','primary')+'<h3>Интервью · 90 уроков</h3>':'')+
+      (kind==='topic'?button('suggest','Дай мне задание','primary')+p('Или найди карточку справочника и короткие задания ниже.'):
       kind==='mock'?p('Выбери подборку. Отвечай по одному вопросу и сверяй себя. Закончить раунд можно в любой момент.'):
-      button('pick','Начать · '+first.title,'primary',start))+
+      button('pick','Начать · '+first.title,kind==='english'?'wide':'primary',start))+
       (entries.length>6?'<input type="search" id="freeFilter" aria-label="Найти тему" placeholder="Поиск по названию">':'')+
       '<div id="freeList"></div>'+picker())
     function filter(){
@@ -240,11 +250,11 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     draw()
   }
   function recommend(){
-    begin(suggest(state,questions(),localDate()))
+    begin(suggest(state,[...packs.imported(),...questions()],localDate()))
   }
   const card=()=>a.id.startsWith('card:')?catalog().get(a.id.slice(5)):null
   function question(){
-    const c=card(),q=c?{...c,...c.today}:tasks.get(a.id)
+    const c=card(),q=c?{...c,...c.today}:exercise(a.id)
     if(!q)return
     const finished=a.mark!=null
     const base=c?(fold('Разобрать пример',theory(c))):
@@ -275,7 +285,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       '</div>'+(c?diagram(c.today?.visual?c.today:c)+studyNotes(c):snapshot(q.after)+support(q))
   }
   function grade(value){
-    const c=card(),q=c?{...c,...c.today}:tasks.get(a.id)
+    const c=card(),q=c?{...c,...c.today}:exercise(a.id)
     if(!q||a.mark!=null)return
     const ok=c&&!hasQuiz(c)?!!value:isRight(q,value)
     a.mark=ok?(a.hint?1:2):0
@@ -361,8 +371,8 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   }
   function draw(top=true){
     const k=a.kind
-    const content=k==='topic'?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
-    const ready=k==='topic'?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
+    const content=isScene(a)?scenes.draw(a):generated(a)||k==='topic'?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
+    const ready=isScene(a)?a.step===3:generated(a)||k==='topic'?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
     const finish=button('finish','Завершить занятие','primary')+
       fold('Уточнить время вручную','<label for="freeActual">Всего минут за это занятие. Оставь пустым, чтобы взять время с таймера.</label>'+
         '<input id="freeActual" type="number" min="0" step="any" data-field="actual" value="'+e(a.actual||'')+'" placeholder="Минуты">')
@@ -390,13 +400,16 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     leave()
     persist()
     update()
-    const next=['english','python','sql','pc','audio','mentor'].includes(last.kind)
-    const linked=related()
+    const extra=generated(last),scene=isScene(last)
+    const next=!extra&&!scene&&['english','python','sql','pc','audio','mentor'].includes(last.kind)
+    const linked=!extra&&related()
     show('<p class="kicker">Занятие завершено · '+duration(ms)+'</p>'+heading(last.title)+
       (last.note?'<div class="note">'+e(last.note)+'</div>':'')+
-      stats(localDate(),true)+button('again','Продолжить эту тему','primary')+
+      stats(localDate(),true)+(extra?packs.next(last.id):scene?button('series','Выбрать следующую сцену','primary'):'')+
+      button('again',scene?'Повторить эту сцену':extra?'Повторить вопрос':'Продолжить эту тему',extra||scene?'wide':'primary')+
       (next?button('next',({english:'Следующий урок',audio:'Следующий выпуск',pc:'Следующий шаг проекта',mentor:'Следующая тема у ментора'})[last.kind]||'Следующее задание','wide'):'')+
       (linked?button('related',linked.kind==='sql'?'Написать запрос по теме':linked.id.startsWith('card:')?'Разобрать тему по карточке':'Ещё вопрос по этой теме','wide'):'')+
+      (['topic','sql','python','english','mandarin'].includes(last.kind)?button('similar','Ещё по теме через Codex','wide'):'')+
       button('suggest','Дай мне задание','wide')+picker()+back())
   }
   function related(){
@@ -415,7 +428,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   }
   function more(next){
     const {kind,title,id,subject,task,url,minutes}=last
-    if(!next)return begin({kind,title,id,subject,task,url,minutes,attempt:kind==='topic'})
+    if(!next)return begin({kind,title,id,subject,task,url,minutes,showName:last.showName,bookmark:last.bookmark,attempt:kind==='topic'})
     if(kind==='mentor')return begin({kind,title,id})
     if(kind==='english'||kind==='pc'||kind==='audio'){
       const list=kind==='english'?english.map((x,i)=>({id:String(i),title:x.title})):
@@ -436,7 +449,9 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const btn=ev.target.closest('button')
     if(!btn||btn.disabled)return
     const {do:action,value,answer}=btn.dataset
-    if(answer!=null&&a?.kind==='topic')return grade(+answer)
+    if(answer!=null&&a&&(a.kind==='topic'||generated(a)))return grade(+answer)
+    if(Object.hasOwn(actions,action))return actions[action](value)
+    if(action==='similar')return packs.library(last.kind,isScene(last)?'B2 · разговорная речь, просьбы и ирония в диалогах':last.title,true)
     switch(action){
       case 'menu':return menu()
       case 'exit':return exit()
@@ -484,6 +499,8 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   body.onchange=ev=>{
     if(ev.target.id==='freeMinutes'){a.minutes=+ev.target.value;redraw(false)}
   }
+  $('freePacks').onclick=()=>{enter();packs.library()}
+  $('freeSeries').onclick=()=>{enter();scenes.list()}
   $('freeChoose').onclick=menu
   $('freeSuggest').onclick=recommend
   return {update,checkpoint,dispose(){

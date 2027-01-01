@@ -1,3 +1,4 @@
+import {validPacks} from './packs.mjs?v=1'
 import {localDate,plus} from './engine.mjs?v=3'
 
 export const areas={
@@ -11,6 +12,8 @@ const natural=n=>Number.isSafeInteger(n)&&n>=0
 const validKind=k=>Object.hasOwn(areas,k)
 export function validPractice(f){
   if(f==null)return true
+  if(!validPacks(f.sets))return false
+  if(f.lastScene!=null&&(!object(f.lastScene)||typeof f.lastScene.id!=='string'||typeof f.lastScene.title!=='string'))return false
   if(f.entries!=null&&(!Array.isArray(f.entries)||!f.entries.every(x=>validKind(x?.kind)&&typeof x.title==='string'&&natural(x.ms))))return false
   return object(f)&&natural(f.count)&&[f.days,f.drafts,f.recent,f.reviews].every(object)&&
     Object.entries(f.days).every(([day,items])=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&object(items)&&
@@ -39,14 +42,22 @@ export function completePractice(f,a,date){
   item.count++
   f.count++
   const last={id:a.id,title:a.title,note:a.note||'',date}
+  const scene=a.kind==='english'&&a.id.startsWith('scene:')
+  const generated=a.id.startsWith('set:')
+  if(scene){
+    last.title=a.showName?.trim()||a.title
+    last.phrase=a.phrase||''
+    last.note=[a.bookmark,a.phrase,a.result,a.note].filter(Boolean).join(' · ')
+    f.lastScene=last
+  }
   // The latest notes remain readable without storing a full copy of every exercise.
   const entries=f.entries??=[]
-  entries.push({date,kind:a.kind,title:a.subject?.trim()||a.title,ms:a.ms,note:last.note})
+  entries.push({date,kind:a.kind,title:a.subject?.trim()||last.title,ms:a.ms,note:last.note})
   if(entries.length>100)entries.shift()
   if(a.kind==='mock')last.next=(a.index||0)+1
   if(a.kind==='custom')Object.assign(last,{task:a.task,url:a.url})
-  f.recent[a.kind]=last
-  if(a.kind==='topic'&&[0,1,2].includes(a.mark))f.reviews[a.id]={date,mark:a.mark,order:f.count}
+  if(!scene&&!generated)f.recent[a.kind]=last
+  if((generated||a.kind==='topic')&&[0,1,2].includes(a.mark))f.reviews[a.id]={date,mark:a.mark,order:f.count}
   delete f.drafts[draftKey(a)]
   return true
 }
@@ -80,5 +91,5 @@ export function suggest(state,bank,date=localDate()){
     'Давно не повторяли. Последняя попытка — '+pick.date+'.',
     'Здесь ещё нет ответа. Попробуй новое задание.',
     'Короткое повторение знакомой темы.'][pick.priority]
-  return {kind:'topic',id:pick.id,title:pick.title,reason}
+  return {kind:pick.kind||'topic',id:pick.id,title:pick.title,reason}
 }
