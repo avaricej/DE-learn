@@ -14,12 +14,12 @@ gate.onsubmit=async e=>{
  let html,base
  try{
  const data=Uint8Array.from(atob(payload),x=>x.charCodeAt(0)),s=crypto.subtle
- base=await s.importKey('raw',new TextEncoder().encode(f.querySelector('input').value),'PBKDF2',false,['deriveKey'])
+ base=await s.importKey('raw',new TextEncoder().encode(f.querySelector('input').value),'PBKDF2',false,['deriveKey','deriveBits'])
  const key=await s.deriveKey({name:'PBKDF2',salt:data.slice(0,16),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
  html=new TextDecoder().decode(await s.decrypt({name:'AES-GCM',iv:data.slice(16,28)},key,data.slice(28)))
  }catch{b.disabled=false;o.textContent=crypto.subtle?'Не удалось открыть. Проверь пароль.':'Открой страницу по HTTPS.';return}
  f.reset();document.querySelector('main').innerHTML=html
  const script=document.createElement('script');script.textContent=document.querySelector('main script').textContent;document.body.append(script)
- import('../cloud.mjs?v=1').then(m=>m.otherPage(base,'prompts')).catch(()=>{})
+ import('../cloud.mjs?v=auto1').then(m=>m.otherPage(base,'prompts')).catch(()=>{})
 }
 </script></html>

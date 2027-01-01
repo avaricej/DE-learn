@@ -1,6 +1,6 @@
 // Private, one-owner storage behind Caddy. No SQLka credentials, tables or cookies.
 import {createServer} from 'node:http'
-import {timingSafeEqual} from 'node:crypto'
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {existsSync, readFileSync} from 'node:fs'
 import {basename, dirname, join, resolve} from 'node:path'
@@ -124,7 +124,49 @@ async function payload(req){
   return {value}
 }
 
+// Optional, single-owner login. The page key stays in the browser. Only the
+// verifier, a salt and an encrypted copy of the sync key are provisioned here.
+function passwordAccess(file){
+  const config=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):null
+  if(config&&(config.v!==1||!/^[0-9a-f]{64}$/.test(config.salt)||
+    !/^[0-9a-f]{64}$/.test(config.verifier)||!/^[0-9a-f]{120}$/.test(config.sealed)))
+    throw Error('Invalid login file')
+  const digest=value=>createHash('sha256').update(value).digest()
+  const sessions=new Map()
+  const failures=[]
+  const lifetime=12*60*60*1000
+  function handle(req,res){
+    if(!config)return fail(res,404,'disabled')
+    if(req.headers.origin!==origin)return fail(res,403,'origin')
+    if(req.method!=='GET')return fail(res,405,'method')
+    if(req.url==='/v1/login')return send(res,200,{v:1,salt:config.salt})
+    const now=Date.now()
+    while(failures.length&&failures[0]<=now-60000)failures.shift()
+    if(failures.length>=6){
+      res.setHeader('Retry-After','60')
+      return fail(res,429,'wait')
+    }
+    const auth=req.headers.authorization||''
+    if(!/^Bearer [0-9a-f]{64}$/.test(auth)||
+       !timingSafeEqual(digest(auth.slice(7)),Buffer.from(config.verifier,'hex'))){
+      failures.push(now)
+      return fail(res,401,'unauthorized')
+    }
+    for(const [id,end] of sessions)if(end<=now)sessions.delete(id)
+    if(sessions.size>=256)sessions.delete(sessions.keys().next().value)
+    const token=randomBytes(32).toString('hex')
+    sessions.set(digest(token).toString('hex'),now+lifetime)
+    return send(res,200,{token,sealed:config.sealed})
+  }
+  function accepts(header){
+    if(!config||!/^Bearer [0-9a-f]{64}$/.test(header))return false
+    return sessions.get(digest(header.slice(7)).toString('hex'))>Date.now()
+  }
+  return {handle,accepts}
+}
+
 export function createAPI({dir,tokenFile}){
+  const login=passwordAccess(join(dirname(tokenFile),'login.json'))
   const tokens=deviceTokens(tokenFile)
   const store=openStore(dir,true)
   let writes=0
@@ -140,14 +182,16 @@ export function createAPI({dir,tokenFile}){
     }
     if(url==='/health'&&method==='GET')return send(res,200,{ok:true})
     const scope=url.slice(4)
-    if(!url.startsWith('/v1/')||!scopes.has(scope))return fail(res,404,'route')
+    const entry=url==='/v1/login'||url==='/v1/session'
+    if(!entry&&(!url.startsWith('/v1/')||!scopes.has(scope)))return fail(res,404,'route')
     if(method==='OPTIONS'){
       res.setHeader('Access-Control-Allow-Methods','GET, PUT, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type, If-Match, If-None-Match')
       res.setHeader('Access-Control-Max-Age','600')
       return send(res,204)
     }
-    if(!authorized(h.authorization,tokens)){
+    if(entry)return login.handle(req,res)
+    if(!authorized(h.authorization,tokens)&&!login.accepts(h.authorization)){
       res.setHeader('WWW-Authenticate','Bearer')
       return fail(res,401,'unauthorized')
     }

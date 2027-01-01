@@ -125,7 +125,7 @@ async function initProgress(){
 async function syncProgress(){
   if(!blocked){
     try{
-      const {mountSync}=await import('../cloud.mjs?v=cn2')
+      const {mountSync}=await import('../cloud.mjs?v=auto1')
       await mountSync({master,section:'today',host:$('deviceSync'),today:{
         ready:()=>!blocked&&!pending&&localStorage.getItem(storage)===previous,
         prepare:async raw=>{
@@ -171,7 +171,7 @@ $('gate').onsubmit=async event=>{
     const content=(await res.text()).trim()
     if(!globalThis.crypto?.subtle)throw Error('https')
     phase='key'
-    master=await crypto.subtle.importKey('raw',encoder.encode($('secret').value),'PBKDF2',false,['deriveKey'])
+    master=await crypto.subtle.importKey('raw',encoder.encode($('secret').value),'PBKDF2',false,['deriveKey','deriveBits'])
     data=(await open(content)).value
     $('secret').value=''
     phase='start'

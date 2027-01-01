@@ -16,7 +16,7 @@ function button(text, handler, className) {
 async function unlock(password) {
   const bytes = Uint8Array.from(atob($('payload').textContent.trim()), c => c.charCodeAt(0));
   const subtle = crypto.subtle;
-  const base = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const base = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey','deriveBits']);
   const key = await subtle.deriveKey({
     name:'PBKDF2', salt:bytes.slice(0,16), iterations:600000, hash:'SHA-256'
   }, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
@@ -48,8 +48,11 @@ $('gate').onsubmit = async event => {
   gate.reset();
   gate.hidden = true;
   $('actions').hidden = $('course').hidden = false;
+  let fresh=false,seed;
+  try{fresh=localStorage.getItem('de-learn.business.v1')===null;}catch{}
   const redraw=start(course.content);
-  import('../cloud.mjs?v=1').then(m=>m.otherPage(course.base,'business',redraw)).catch(()=>{});
+  try{if(fresh)seed=localStorage.getItem('de-learn.business.v1');}catch{}
+  import('../cloud.mjs?v=auto1').then(m=>m.otherPage(course.base,'business',redraw,seed)).catch(()=>{});
 };
 
 function exercise(item) {

@@ -114,3 +114,57 @@ export async function reconcile(device,storage,adapter,choice){
   mark(tag,hash)
   if(read()!==raw)throw Error('changed')
 }
+
+// Login is attempted only after this page has been decrypted successfully.
+// Do not persist the login proof, session token or decrypted sync key.
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+const fromHex=value=>Uint8Array.from(value.match(/../g),s=>parseInt(s,16))
+async function loginRequest(path,transport,proof){
+  const response=await transport(service+path,{
+    method:'GET',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+    signal:AbortSignal.timeout(4800),headers:proof?{Authorization:'Bearer '+proof}:{}
+  })
+  if(response.status===404)throw Error('setup')
+  if(response.status===429)throw Error('later')
+  if([401,403].includes(response.status))throw Error('login')
+  if(response.status!==200)throw Error('response')
+  return response.json()
+}
+async function startSession(master,transport){
+  const info=await loginRequest('login',transport)
+  if(info?.v!==1||!/^[0-9a-f]{64}$/.test(info.salt))throw Error('response')
+  const material=new Uint8Array(await crypto.subtle.deriveBits({
+    name:'PBKDF2',hash:'SHA-256',salt:fromHex(info.salt),iterations:600000
+  },master,512))
+  const key=await crypto.subtle.importKey('raw',material.subarray(32),'AES-GCM',false,['decrypt'])
+  const session=await loginRequest('session',transport,hex(material.subarray(0,32)))
+  material.fill(0)
+  if(!/^[0-9a-f]{64}$/.test(session?.token)||!/^[0-9a-f]{120}$/.test(session?.sealed))throw Error('response')
+  const raw=fromHex(session.sealed)
+  let clear
+  try{
+    clear=new Uint8Array(await crypto.subtle.decrypt({
+      name:'AES-GCM',iv:raw.subarray(0,12),additionalData:encoder.encode('DE-learn/login/v1')
+    },key,raw.subarray(12)))
+  }catch{throw Error('key')}
+  const device=await openDevice(session.token+'.'+hex(clear),transport)
+  clear.fill(0)
+  return device
+}
+
+// Re-enter with the unlocked page's key once if the service restarted or the
+// short-lived token expired. A changed sync key must never be used for a write.
+export async function loginDevice(master,transport=fetch){
+  let session=await startSession(master,transport)
+  async function invoke(method,args){
+    try{return await session[method](...args)}
+    catch(err){
+      if(err.message!=='denied')throw err
+      const next=await startSession(master,transport)
+      if(next.prefix!==session.prefix)throw Error('key')
+      session=next
+      return session[method](...args)
+    }
+  }
+  return {prefix:session.prefix,get:(...args)=>invoke('get',args),put:(...args)=>invoke('put',args)}
+}

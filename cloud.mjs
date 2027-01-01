@@ -1,13 +1,17 @@
-import {openDevice,reconcile,wrapCode,unwrapCode} from './cloud-store.mjs?v=1'
+import {openDevice,loginDevice,reconcile,wrapCode,unwrapCode} from './cloud-store.mjs?v=auto1'
 
 import {readCalendar,parseCalendar,applyCalendar} from './calendar/preferences.mjs?v=1'
 
+const pausedKey='de-cloud/paused-v1'
 const deviceKey='de-cloud/device-v1'
 const keys={today:'de-today-v1',listen:'de-listen-v1',calendar:'scheduleMode',
   business:'de-learn.business.v1',prompts:'de-prompt-limits-v1'}
 const labels={today:'Сегодня',listen:'Аудиотека',calendar:'Календарь',business:'Бизнес-практикум',prompts:'Промпты'}
 const messages={
-  denied:'Сервер отклонил код. Проверь подключение устройства.',
+  setup:'На сервере ещё не включён вход по паролю. Когда настройка завершится, нажми «Подключить автоматически».',
+  later:'Слишком много попыток. Повтори через минуту.',
+  login:'Сервер не подтвердил вход. Проверь настройку единого пароля.',
+  denied:'Сервер отклонил доступ. Войди заново.',
   code:'Нужен полный код устройства из двух частей через точку.',
   size:'Прогресс больше лимита сервера. Сохрани файл на устройстве.',
   key:'Ключ не подходит к сохранению. Обе копии оставлены без изменений.',
@@ -18,7 +22,6 @@ const messages={
   storage:'Не удалось записать в браузер. Проверь свободное место.'
 }
 const failure=err=>messages[err.message]||'Нет связи с сервером. Изменения остались здесь. Повторим при подключении или входе.'
-const hint='Включи синхронизацию в «Сегодня» на каждом устройстве.'
 const ids=arr=>Array.isArray(arr)&&arr.every(i=>Number.isSafeInteger(i)&&i>0)
 const promptFields=['seconds','size','cases','extra']
 function describe(scope,raw){
@@ -34,16 +37,18 @@ const styles=':host{display:block;margin:10px 0;color:#184442;font:15px/1.5 syst
 function panel(host,primary){
   const root=host.attachShadow({mode:'open'})
   root.innerHTML='<style>'+styles+'</style><details><summary><span>Синхронизация</span> · <span id="status" role="status">на этом устройстве</span></summary>'+
-    '<p id="message"></p><div id="diff"></div><div id="pair"><p>Вставь код для этого устройства из терминала сервера. Сохрани его в секрете. В браузере он хранится в зашифрованном виде.</p>'+
+    '<p id="message"></p><div id="diff"></div><div id="pair"><button id="resume" class="primary">Подключить автоматически</button>'+
+    '<details id="manual"><summary>Резервный вход по коду</summary><p>Используй только при необходимости. Для обычного входа достаточно пароля.</p>'+
     '<label>Код устройства<input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="150"></label>'+
-    '<button class="primary" id="join">Подключить</button></div><div id="controls"><button id="now">Синхронизировать</button>'+
+    '<button class="primary" id="join">Подключить по коду</button></details></div><div id="controls"><button id="now">Синхронизировать</button>'+
     '<button id="leave">Отключить устройство</button></div><small>Сервер sync.sqlka.ru · автоматическая сверка после изменений и при возврате на страницу.</small></details>'
   const el=id=>root.getElementById(id)
   const outer=root.querySelector('details')
   el('controls').hidden=el('pair').hidden=true
   function connected(ok){
     el('controls').hidden=!ok
-    el('pair').hidden=ok||!primary
+    el('pair').hidden=ok
+    el('manual').hidden=!primary
   }
   function report(title,details,alert=false){
     outer.classList.toggle('attention',alert)
@@ -72,21 +77,27 @@ function panel(host,primary){
   return {el,connected,report,conflicts}
 }
 
-export async function mountSync({master,section,host,today,redraw}){
+export async function mountSync({master,section,host,today,redraw,seed}){
   const primary=section==='today'
   let storage
-  try{storage=window.localStorage;if(!primary&&!storage.getItem(deviceKey))return}catch{return}
+  try{storage=window.localStorage;storage.getItem(deviceKey)}catch{return}
   const ui=panel(host,primary)
-  let record,device,busy=false,timer,repeat=false
+  let record,device,busy=false,timer,repeat=false,entering=false,stale=false,paused=false
   const issues=new Map(),problems=new Map()
   const scopes=primary?['calendar','listen','today','business','prompts']:[section]
   const changed=new Set()
-  const connected=()=>!!device&&record===storage.getItem(deviceKey)
+  const current=()=>!stale&&!paused&&record===storage.getItem(deviceKey)&&!storage.getItem(pausedKey)
+  const connected=()=>!!device&&current()
   const adapters=new Map(scopes.map(scope=>{
     const key=keys[scope]
-    const read=()=>scope==='calendar'
-      ?readCalendar(storage,!!device&&storage.getItem(device.prefix+scope)!==null)
-      :storage.getItem(key)
+    const read=()=>{
+      const known=!!device&&storage.getItem(device.prefix+scope)!==null
+      if(scope==='calendar')return readCalendar(storage,known)
+      const raw=storage.getItem(key)
+      // Listen and Business write default rows while rendering the very first page.
+      // A seed must not block importing real progress on a new browser.
+      return !known&&scope===section&&raw===seed?null:raw
+    }
     const ready=()=>connected()&&(scope!=='today'||today.ready())
     const prepare=async raw=>{
       if(scope==='today')return today.prepare(raw)
@@ -103,14 +114,14 @@ export async function mountSync({master,section,host,today,redraw}){
   }))
   function idle(){
     ui.connected(false)
-    ui.report('только здесь',primary?'Сначала подключи устройство с основным прогрессом, затем второе. Для каждого нужен свой код. В календарь входят длительность китайского и выходные, в «Сегодня» — отметки и заметки.':hint)
+    ui.report('выключено','В этом браузере прогресс сохраняется локально. Для подключения достаточно нажать кнопку ниже.')
   }
   function finish(){
     ui.conflicts(issues,resolve)
     if(issues.size)ui.report('выбери копию','Два устройства сохранили разные изменения. Автоматическая замена приостановлена для этих разделов.',true)
     else if(problems.size)ui.report('нужна проверка',[...problems].map(([k,v])=>labels[k]+' · '+v).join(' '),true)
     else if(changed.size)ui.report('сохраняю…','Подожди, пока появится «Готово».')
-    else ui.report('готово · '+displayTime(Date.now()),'Открой страницу на втором устройстве или вернись в её вкладку. Если обе копии менялись, выбери нужную.')
+    else ui.report('готово · '+displayTime(Date.now()),'На другом устройстве введи тот же пароль или вернись в открытую вкладку. Если обе копии менялись, выбери нужную.')
   }
   function resolve(scope,choice){
     if(busy||!connected())return
@@ -145,6 +156,13 @@ export async function mountSync({master,section,host,today,redraw}){
         else issues.delete(scope)
         problems.delete(scope)
       }catch(err){
+        if(err.message==='denied'&&!record){
+          device=null
+          for(const s of scopes)changed.add(s)
+          ui.connected(false)
+          ui.report('нужен вход','Сеанс завершён. Нажми «Подключить автоматически». Прогресс сохранён здесь.',true)
+          break
+        }
         problems.set(scope,failure(err))
         if(['denied','response','key'].includes(err.message)||err.name==='TypeError'||err.name==='TimeoutError')break
       }
@@ -163,16 +181,61 @@ export async function mountSync({master,section,host,today,redraw}){
     clearTimeout(timer)
     timer=setTimeout(()=>run([...changed]),delay)
   }
+  async function enter(){
+    if(stale||entering||busy||paused||device)return
+    entering=true
+    ui.el('resume').disabled=ui.el('join').disabled=true
+    ui.report('подключаю…','Открываю общий прогресс.')
+    try{
+      const candidate=record?await openDevice(await unwrapCode(master,record)):await loginDevice(master)
+      if(!current())return
+      device=candidate
+      ui.connected(true)
+      await run()
+    }catch(err){
+      if(stale)return
+      device=null
+      ui.connected(false)
+      if(record){
+        // Keep a broken legacy record until the owner explicitly disconnects.
+        ui.connected(true)
+        ui.el('now').disabled=true
+        ui.report('нужна проверка',failure(Error('locked')),true)
+      }else{
+        ui.report('только здесь',failure(err),['login','key'].includes(err.message))
+      }
+    }finally{
+      entering=false
+      ui.el('resume').disabled=ui.el('join').disabled=false
+    }
+  }
+  function resume(){
+    paused=false
+    storage.removeItem(pausedKey)
+    ui.el('now').disabled=false
+    return enter()
+  }
+  function wake(delay){
+    if(stale||paused||document.hidden)return
+    if(device)queue(null,delay)
+    else if(!record&&!entering){clearTimeout(timer);timer=setTimeout(enter,delay)}
+  }
+  ui.el('resume').onclick=resume
   ui.el('now').onclick=()=>run()
   ui.el('leave').onclick=()=>{
     if(busy||!confirm('Отключить синхронизацию в этом браузере? Прогресс останется здесь и на сервере.'))return
     clearTimeout(timer)
+    paused=true
+    storage.setItem(pausedKey,'1')
     device=null
     if(record===storage.getItem(deviceKey))storage.removeItem(deviceKey)
+    record=null
     issues.clear();problems.clear();ui.conflicts(issues,resolve);idle()
   }
   ui.el('join').onclick=async()=>{
-    if(busy)return
+    if(busy||entering||stale)return
+    entering=true
+    ui.el('resume').disabled=true
     const field=ui.el('code'),join=ui.el('join')
     join.disabled=true
     ui.report('проверяю код…','До проверки данные не отправляются.')
@@ -182,25 +245,31 @@ export async function mountSync({master,section,host,today,redraw}){
       for(const section of ['today','calendar','listen','business','prompts']){
         if(await candidate.get(section))break
       }
-      record=await wrapCode(master,code)
-      storage.setItem(deviceKey,record)
+      const sealed=await wrapCode(master,code)
+      if(stale)return
+      storage.setItem(deviceKey,sealed)
+      record=sealed
+      paused=false
+      storage.removeItem(pausedKey)
       field.value=''
       device=candidate
       ui.connected(true)
       await run()
     }catch(err){ui.report('подключение не завершено',failure(err),true)}
-    finally{join.disabled=false}
+    finally{entering=false;ui.el('resume').disabled=join.disabled=false}
   }
   addEventListener('storage',event=>{
-    if(event.key===deviceKey||event.key===null){
+    if(event.key===deviceKey||event.key===pausedKey||event.key===null){
+      stale=true
+      ui.el('resume').disabled=ui.el('join').disabled=ui.el('leave').disabled=ui.el('now').disabled=true
       device=null;clearTimeout(timer)
       ui.report('настройки изменились','Открой страницу заново.',true)
     }
   })
-  addEventListener('online',()=>queue(null,100))
-  addEventListener('focus',()=>queue(null,350))
+  addEventListener('online',()=>wake(100))
+  addEventListener('focus',()=>wake(350))
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden)queue(null,200)
+    if(!document.hidden)wake(200)
     else if(changed.size)run([...changed])
   })
   // Both the weekly selector and the lesson use one calendar version.
@@ -209,20 +278,12 @@ export async function mountSync({master,section,host,today,redraw}){
   },true)
   addEventListener('de-saved',event=>queue(event.detail))
   record=storage.getItem(deviceKey)
-  if(!record){idle();return}
-  try{
-    device=await openDevice(await unwrapCode(master,record))
-    ui.connected(true)
-    await run()
-  }catch{
-    ui.connected(true)
-    ui.el('now').disabled=true
-    ui.report('нужна проверка',failure(Error('locked')),true)
-  }
+  paused=!!storage.getItem(pausedKey)
+  if(paused){idle();return}
+  await enter()
 }
 
-export function otherPage(master,section,redraw){
-  try{if(!localStorage.getItem(deviceKey))return}catch{return}
+export function otherPage(master,section,redraw,seed){
   const host=document.createElement('div')
   const main=document.querySelector('main')
   if(!main)return
@@ -269,5 +330,5 @@ export function otherPage(master,section,redraw){
       }
     }
   }
-  return mountSync({master,section,host,redraw})
+  return mountSync({master,section,host,redraw,seed})
 }

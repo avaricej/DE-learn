@@ -48,7 +48,7 @@
       try {
         const data = Uint8Array.from(atob(payload), c => c.charCodeAt(0))
         const subtle = crypto.subtle
-        base = await subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey'])
+        base = await subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey','deriveBits'])
         const key = await subtle.deriveKey(
           { name:'PBKDF2', salt:data.slice(0,16), iterations:600000, hash:'SHA-256' },
           base, { name:'AES-GCM', length:256 }, false, ['decrypt']
@@ -70,8 +70,11 @@
       document.body.replaceChildren(list.querySelector('main'))
       const script = document.createElement('script')
       script.textContent = list.querySelector('script').textContent
+      let fresh=false,seed
+      try{fresh=localStorage.getItem('de-listen-v1')===null}catch{}
       document.body.append(script)
-      import('../cloud.mjs?v=1').then(m=>m.otherPage(base,'listen')).catch(()=>{})
+      try{if(fresh)seed=localStorage.getItem('de-listen-v1')}catch{}
+      import('../cloud.mjs?v=auto1').then(m=>m.otherPage(base,'listen',undefined,seed)).catch(()=>{})
       window.scrollTo(0,0)
     }
   </script>
