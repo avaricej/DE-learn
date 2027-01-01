@@ -1,4 +1,5 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=10'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=11'
+import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=1'
 import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=3'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
 import {localDate,tally,prepare,orderOf} from './engine.mjs?v=3'
@@ -369,13 +370,11 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     const rounds=new Map(['Базы данных','SQL','Python'].flatMap(k=>[...interviewRounds(catalog(),k,data.labs)]))
     const group='mock:'+block.key
     $('stage').innerHTML=title('Мок · '+subject,'Ответь на вопросы')+
-      p('Открой бота, выбери тему «'+subject+'» и пройди один раунд. Сохрани здесь оценку и один вопрос, который вызвал трудности.')+
+      p('Пройди один раунд в боте по теме «'+(subject==='Базы данных'?'Теория БД':subject)+'».')+
       link(source().mock,'Перейти к боту в Telegram')+
       fold('Потренироваться здесь без бота','<label for="round">Выбери подборку</label><select id="round">'+
         [...rounds].map(([name,items])=>option(e,name,name+' · '+items.length)).join('')+'</select><div id="oral"></div>')+
-      '<label for="mockScore">Оценка бота из 10, если есть</label><input id="mockScore" placeholder="Например, 7" inputmode="decimal" maxlength="5" value="'+e(d.inputs[group]??'')+'">'+
-      '<label for="hard">Сложный вопрос или ошибка</label><textarea rows="3" maxlength="1100" id="hard">'+e(d.inputs[group+':hard']||'')+'</textarea>'+
-      buttons(e,'mockDone','Закончить тренировку')
+      mockForm(d.inputs[group]??'',d.inputs[group+':hard']??'',e)
     const select=$('round')
     select.value=rounds.has(ws.lab['set:'+subject])?ws.lab['set:'+subject]:subject
     if(!select.value)select.selectedIndex=0
@@ -392,17 +391,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     }
     select.onchange=()=>{ws.lab['set:'+subject]=select.value;save();showQuestion()}
     showQuestion()
-    watch('mockScore',d.inputs,group)
-    watch('hard',d.inputs,group+':hard')
-    $('mockDone').onclick=()=>{
-      const field=$('mockScore'), score=field.value.trim().replace(',','.')
-      if(score&&(!/^\d+(\.\d+)?$/.test(score)||+score>10)){
-        field.setCustomValidity('Укажи число от 0 до 10 или оставь поле пустым')
-        field.reportValidity();field.addEventListener('input',()=>field.setCustomValidity(''),{once:true});return
-      }
-      d.lastMock=group
-      finish()
-    }
+    bindMockForm($('stage'),ws,d,group,date,save,finish,e)
   }
   function errors(){
     const hard=d.inputs[d.lastMock+':hard']
@@ -420,7 +409,8 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     }).filter(Boolean).slice(0,3)
     $('stage').innerHTML=title('Работа над ошибками','Объясни одно решение')+
       (hard?'<div class="note">'+e(hard)+'</div>':'')+
-      p(hard||mistakes.length?'Попробуй ответить ещё раз. Затем сравни с разбором и сформулируй одно правило своими словами.':'Пока ошибок нет. Объясни одно задание без подсказки. Измени одно число и проверь, что изменится в ответе.')+
+      '<div id="mockInReview" hidden></div>'+
+      (ws.mockReviews?.length?'':p(hard||mistakes.length?'Попробуй ответить ещё раз. Затем сравни с разбором и сформулируй одно правило своими словами.':'Пока ошибок нет. Объясни одно задание без подсказки. Измени одно число и проверь, что изменится в ответе.'))+
       mistakes.join('')+
       '<label for="reflection">Что я упустил и как проверю себя</label><textarea id="reflection" rows="3" maxlength="1100">'+e(d.inputs['fix:'+block.key]||'')+'</textarea>'+
       buttons(e,'doneBlock','Разбор готов')
@@ -504,6 +494,9 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     if($('doneBlock'))$('doneBlock').onclick=()=>finish()
   }
   function summary(){
+    const inline=$('mockInReview'),queue=$('mockQueue')
+    if(inline){queue.hidden=true;queue.replaceChildren()}
+    drawReviews(inline||queue,ws,date,save,e,!!inline)
     const body=$('historyBody')
     const days=Object.keys(ws.days).sort().reverse().slice(0,7)
     const notes=days.map(key=>{

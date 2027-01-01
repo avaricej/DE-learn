@@ -257,3 +257,31 @@ a.out{display:block;padding:12px 14px;text-align:center;text-decoration:none;bor
 #engCatalog summary{overflow-wrap:anywhere}
 #engCatalog details details{padding:8px 2px}
 #engCatalog a{white-space:normal;overflow-wrap:anywhere}
+.mockEntry{border-top:1px solid var(--border);margin:14px 0 18px}
+.mockEntry .flex{flex-wrap:wrap}
+.mockEntry p{font-size:15px}
+.mockEntry #openMockFile{color:var(--green);width:auto}
+.mockEntry .footline{display:block;margin:6px 0;color:var(--dim);font-size:14px}
+#mockPreview details{margin:6px 0 0;padding:0}
+#mockPreview summary{padding:4px 0;min-height:32px}
+#mockPreview ol,.mockRepeats ol{margin:8px 0;padding-left:1.3rem}
+#mockPreview li+li,.mockRepeats li+li{margin-top:8px}
+.mockRepeats{margin:12px 0;background:white;border:1px solid var(--border);border-radius:15px;overflow-wrap:anywhere}
+.mockRepeats>summary{padding:12px 16px;color:var(--green);background:var(--mint);border-radius:14px}
+.mockRepeats[open]>summary{border-radius:14px 14px 0 0}
+.mockBody{padding:14px 16px 0}
+.mockBody .kicker{margin:0 0 8px}
+.mockBody .mockExample{color:#264961;font-size:1rem}
+.mockBody h3{margin:14px 0 0}
+.mockBody .help{margin:8px 0 0}
+.mockBody .feedback p{margin-top:8px}
+.mockScheme,.mockGrades{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mockScheme span{flex:1 1 104px;padding:10px 8px;border-radius:9px;background:#eaf2fa;color:#214461;font-size:.91rem;font-weight:650;text-align:center}
+.mockScheme span:last-child{background:var(--mint);color:var(--green)}
+.mockScheme i{font-style:normal;color:var(--dim)}
+.mockGrades button,.mockGrades .primary{flex:1 1 180px;min-height:50px;margin:0;font-size:.95rem}
+@media(max-width:560px){
+  .mockBody{padding:12px 10px 0}
+  .mockScheme{display:grid;gap:3px}
+  .mockScheme i{text-align:center;transform:rotate(90deg);justify-self:center}
+}

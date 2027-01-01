@@ -1,5 +1,6 @@
 import {calendarSlots} from '../calendar/slots.mjs?v=1'
 import {validEnglish} from './english.mjs?v=3'
+import {validReviews} from './mock.mjs?v=1'
 // Daily blocks are independent of the quiz and of SQLka's own checkboxes.
 export const names={
   topic:'КУРС · одна тема', drill:'Повторение тем', quiz:'Пять заданий', mentor:'Курс ментора',
@@ -175,7 +176,7 @@ export function validWorkspace(ws){
   if(ws==null)return true
   const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)
   return obj(ws)&&Object.hasOwn(modes,ws.mode)&&Number.isInteger(ws.week)&&ws.week>=0&&ws.week<4&&
-    obj(ws.notes)&&obj(ws.lab)&&obj(ws.links)&&obj(ws.days)&&Array.isArray(ws.extra)&&
+    obj(ws.notes)&&obj(ws.lab)&&obj(ws.links)&&obj(ws.days)&&Array.isArray(ws.extra)&&validReviews(ws.mockReviews)&&
     (ws.pcDone==null||Array.isArray(ws.pcDone)&&ws.pcDone.every(i=>Number.isSafeInteger(i)&&i>=0))&&
     (ws.pcIntro==null||obj(ws.pcIntro)&&Array.isArray(ws.pcIntro.done)&&ws.pcIntro.done.every(k=>typeof k==='string')&&
       (ws.pcIntro.at==null||typeof ws.pcIntro.at==='string'))&&

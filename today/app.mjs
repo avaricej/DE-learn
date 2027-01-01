@@ -1,7 +1,7 @@
 import '../cluster-orders.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
-import {createGuide} from './guide.mjs?v=11'
-import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=10'
+import {createGuide} from './guide.mjs?v=mock1'
+import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=11'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
