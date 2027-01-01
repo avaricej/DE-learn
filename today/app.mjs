@@ -1,4 +1,5 @@
 import '../cluster-orders.mjs?v=1'
+import {readCalendar,parseCalendar,applyCalendar} from '../calendar/preferences.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
 import {createGuide} from './guide.mjs?v=cn1'
 import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=cn1'
@@ -124,7 +125,7 @@ async function initProgress(){
 async function syncProgress(){
   if(!blocked){
     try{
-      const {mountSync}=await import('../cloud.mjs?v=1')
+      const {mountSync}=await import('../cloud.mjs?v=cn2')
       await mountSync({master,section:'today',host:$('deviceSync'),today:{
         ready:()=>!blocked&&!pending&&localStorage.getItem(storage)===previous,
         prepare:async raw=>{
@@ -146,8 +147,8 @@ async function syncProgress(){
           }}
         },
         refresh(scope){
-          if(ready&&scope==='calendar'&&state.workspace?.mode==='calendar'){
-            state.workspace.week=Number(localStorage.getItem('scheduleMode'))
+          if(ready&&scope==='calendar'){
+            if(state.workspace?.mode==='calendar')state.workspace.week=Number(localStorage.getItem('scheduleMode'))
             render()
           }
           if(ready&&scope==='listen'&&guide.block?.kind==='audio')guide.draw()
@@ -544,8 +545,11 @@ function render(goTop=false){
 
 $('export').onclick=async()=>{
   try{
+    let plan
+    try{plan=readCalendar(localStorage,true)}catch{}
     const sealed=await packProgress(JSON.stringify(state))
-    const url=URL.createObjectURL(new Blob([JSON.stringify({deToday:sealed})],{type:'application/json'}))
+    const deCalendar=plan?await packProgress(JSON.stringify({plan})):undefined
+    const url=URL.createObjectURL(new Blob([JSON.stringify({deToday:sealed,deCalendar})],{type:'application/json'}))
     const a=document.createElement('a')
     a.download='DE-learn-'+localDate()+'.json'
     a.href=url;a.click()
@@ -563,8 +567,17 @@ $('restore').onchange=async event=>{
     const input=JSON.parse(await file.text())
     const incoming=(await open(input.deToday)).value
     validate(incoming)
-    if(!window.confirm('В файле завершено занятий — '+incoming.sessions+'. Заменить прогресс? При включённой синхронизации изменение отправится на сервер.'))return
+    let plan
+    if(Object.hasOwn(input,'deCalendar')){
+      plan=(await open(input.deCalendar)).value.plan
+      parseCalendar(plan)
+    }
+    if(!window.confirm((plan?'В файле есть режим календаря и длительность китайского по датам. Они заменят текущие настройки. ':'')+'В файле завершено занятий — '+incoming.sessions+'. Заменить прогресс? При включённой синхронизации изменение отправится на сервер.'))return
     await write
+    if(plan){
+      applyCalendar(localStorage,plan)
+      dispatchEvent(new CustomEvent('de-saved',{detail:'calendar'}))
+    }
     previous=localStorage.getItem(storage)
     state=incoming
     lastSnapshot=null

@@ -1,5 +1,7 @@
 import {openDevice,reconcile,wrapCode,unwrapCode} from './cloud-store.mjs?v=1'
 
+import {readCalendar,parseCalendar,applyCalendar} from './calendar/preferences.mjs?v=1'
+
 const deviceKey='de-cloud/device-v1'
 const keys={today:'de-today-v1',listen:'de-listen-v1',calendar:'scheduleMode',
   business:'de-learn.business.v1',prompts:'de-prompt-limits-v1'}
@@ -20,7 +22,7 @@ const hint='Включи синхронизацию в «Сегодня» на �
 const ids=arr=>Array.isArray(arr)&&arr.every(i=>Number.isSafeInteger(i)&&i>0)
 const promptFields=['seconds','size','cases','extra']
 function describe(scope,raw){
-  if(scope==='calendar'&&/^[0-3]$/.test(raw))return ['Сессия','Обычная учёба','Каникулы','Поиск работы'][+raw]
+  if(scope==='calendar')return parseCalendar(raw).description
   const data=JSON.parse(raw)
   if(scope==='listen'&&ids(data))return 'прослушано '+data.length
   if(scope==='business'&&ids(data.done)&&(data.current==null||Number.isInteger(data.current)))return 'готово '+data.done.length
@@ -32,7 +34,7 @@ const styles=':host{display:block;margin:10px 0;color:#184442;font:15px/1.5 syst
 function panel(host,primary){
   const root=host.attachShadow({mode:'open'})
   root.innerHTML='<style>'+styles+'</style><details><summary><span>Синхронизация</span> · <span id="status" role="status">на этом устройстве</span></summary>'+
-    '<p id="message"></p><div id="diff"></div><div id="pair"><p>Вставь код именно этого устройства из терминала сервера. Он сохранится в зашифрованном виде в этом браузере. Не пересылай код в чат.</p>'+
+    '<p id="message"></p><div id="diff"></div><div id="pair"><p>Вставь код для этого устройства из терминала сервера. Сохрани его в секрете. В браузере он хранится в зашифрованном виде.</p>'+
     '<label>Код устройства<input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="150"></label>'+
     '<button class="primary" id="join">Подключить</button></div><div id="controls"><button id="now">Синхронизировать</button>'+
     '<button id="leave">Отключить устройство</button></div><small>Сервер sync.sqlka.ru · автоматическая сверка после изменений и при возврате на страницу.</small></details>'
@@ -82,15 +84,18 @@ export async function mountSync({master,section,host,today,redraw}){
   const connected=()=>!!device&&record===storage.getItem(deviceKey)
   const adapters=new Map(scopes.map(scope=>{
     const key=keys[scope]
-    const read=()=>storage.getItem(key)
+    const read=()=>scope==='calendar'
+      ?readCalendar(storage,!!device&&storage.getItem(device.prefix+scope)!==null)
+      :storage.getItem(key)
     const ready=()=>connected()&&(scope!=='today'||today.ready())
     const prepare=async raw=>{
       if(scope==='today')return today.prepare(raw)
       const description=describe(scope,raw)
       return {description,apply(){
         if(scope==='listen')storage.setItem(key+'-initialized','1')
-        storage.setItem(key,raw)
-        if(section===scope)redraw(raw)
+        const value=scope==='calendar'?applyCalendar(storage,raw):raw
+        if(scope!=='calendar')storage.setItem(key,raw)
+        if(section===scope)redraw(value)
         else if(primary)today.refresh(scope)
       }}
     }
@@ -98,14 +103,14 @@ export async function mountSync({master,section,host,today,redraw}){
   }))
   function idle(){
     ui.connected(false)
-    ui.report('только здесь',primary?'Для переноса между ПК и телефоном подключи оба устройства. Без кода данные остаются в этом браузере.':hint)
+    ui.report('только здесь',primary?'Сначала подключи устройство с основным прогрессом, затем второе. Для каждого нужен свой код. В календарь входят длительность китайского и выходные, в «Сегодня» — отметки и заметки.':hint)
   }
   function finish(){
     ui.conflicts(issues,resolve)
     if(issues.size)ui.report('выбери копию','Два устройства сохранили разные изменения. Автоматическая замена приостановлена для этих разделов.',true)
     else if(problems.size)ui.report('нужна проверка',[...problems].map(([k,v])=>labels[k]+' · '+v).join(' '),true)
     else if(changed.size)ui.report('сохраняю…','Подожди, пока появится «Готово».')
-    else ui.report('готово · '+displayTime(Date.now()),'Изменения сохранены. При открытии другого устройства они загрузятся автоматически.')
+    else ui.report('готово · '+displayTime(Date.now()),'Открой страницу на втором устройстве или вернись в её вкладку. Если обе копии менялись, выбери нужную.')
   }
   function resolve(scope,choice){
     if(busy||!connected())return
@@ -198,6 +203,10 @@ export async function mountSync({master,section,host,today,redraw}){
     if(!document.hidden)queue(null,200)
     else if(changed.size)run([...changed])
   })
+  // Both the weekly selector and the lesson use one calendar version.
+  if(primary||section==='calendar')document.addEventListener('change',event=>{
+    if(['cnLength','cnMinutes'].includes(event.target.id))queue('calendar')
+  },true)
   addEventListener('de-saved',event=>queue(event.detail))
   record=storage.getItem(deviceKey)
   if(!record){idle();return}

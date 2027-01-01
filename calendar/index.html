@@ -20,7 +20,7 @@ gate.onsubmit=async e=>{
  }catch{b.disabled=false;o.textContent=crypto.subtle?'Не удалось открыть. Проверь пароль.':'Открой страницу по HTTPS.';return}
  f.reset();document.querySelector('main').innerHTML=html
  const script=document.createElement('script');script.type='module';script.textContent=document.querySelector('main script').textContent;
- document.addEventListener('calendar-ready',()=>import('../cloud.mjs?v=1').then(m=>m.otherPage(base,'calendar')).catch(()=>{}),{once:true})
+ document.addEventListener('calendar-ready',()=>import('../cloud.mjs?v=cn2').then(m=>m.otherPage(base,'calendar')).catch(()=>{}),{once:true})
  document.body.append(script)
 }
 </script></html>
