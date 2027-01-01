@@ -60,6 +60,12 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     if(!block)return
     if(block.kind==='english'&&d.english)d.english.finished=!skip
     if(block.kind==='mandarin'&&!skip)(d.mandarin??={}).minutes=block.min
+    if(!skip&&!pause(block.kind)){
+      const t=d.timer
+      const spent=d.spent??={}
+      if(t?.key===block.key)spent[block.key]=Math.max(0,block.min*60000-timerLeft(t)*1000)
+      else delete spent[block.key]
+    }
     complete(d,block.key,skip)
     commit()
   }
@@ -515,8 +521,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       '<div class="result"><b>Занятий завершено · '+done.length+'</b>'+
       (s.total?'Ответов — '+s.total+' · самостоятельно — '+s.solo+' · с подсказкой — '+s.help+' · ошибок — '+s.miss:'Сегодня пока нет ответов с оценкой.')+'</div>'+
       (skip.length?p('Можно вернуться к пропущенным шагам через план или продолжить завтра.'):'')+
-      buttons(e,'another','Выбрать ещё одно занятие')
-    $('another').onclick=()=>{$('shortcuts').open=true;$('shortcuts').scrollIntoView({block:'start'})}
+      p('Можно закончить на сегодня или выбрать свободную практику ниже.')
   }
   function draw(){
     exercise=null
@@ -565,5 +570,26 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     get exercise(){return exercise},
     get block(){return block},
     get studying(){return block?.kind==='topic'||block?.kind==='drill'},
+    get completedTime(){
+      let ms=0,estimate=false
+      for(const x of plan)if(!pause(x.kind)&&d.done.includes(x.key)){
+        if(d.spent?.[x.key]!=null)ms+=d.spent[x.key]
+        else {ms+=x.min*60000;estimate=true}
+      }
+      return {ms,estimate}
+    },
+    holdTimer(){
+      const t=d.timer
+      if(!t?.until||t.key!==block?.key||t.until<=Date.now())return
+      t.left=t.until-Date.now()
+      delete t.until
+      timer();save()
+      return ()=>{
+        if(d.timer!==t||block?.key!==t.key||t.until)return
+        t.until=Date.now()+t.left
+        delete t.left
+        timer();save()
+      }
+    },
     get progress(){return progress(d,plan)}}
 }

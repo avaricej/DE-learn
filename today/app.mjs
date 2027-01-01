@@ -1,7 +1,9 @@
 import '../cluster-orders.mjs?v=1'
 import {readCalendar,parseCalendar,applyCalendar} from '../calendar/preferences.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
-import {createGuide} from './guide.mjs?v=cn1'
+import {createGuide} from './guide.mjs?v=free1'
+import {freePractice} from './free.mjs?v=1'
+import {validPractice} from './practice.mjs?v=1'
 import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=cn1'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
@@ -21,12 +23,15 @@ const base64=data=>{
 const bytes=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0))
 let data,tasks,state,master,saveKey,salt,previous=null,blocked=false,ready=false,write=Promise.resolve(),pending=0
 let cards=new Map()
-let guide
+let guide,practice
 let lastSnapshot
 const lesson=()=>guide?.studying?state.course?.active:null
 function connect(){
+  practice?.dispose()
   guide?.dispose()
   guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,diagram,snapshot})
+  practice=freePractice({state,guide,data,tasks,catalog:()=>cards,save,escape,table,code,fold,
+    readLibrary,diagram,snapshot,theory,studyNotes,choice,support,blocked:()=>blocked})
 }
 async function readLibrary(){
   const response=await fetch('../listen/',{cache:'no-cache',signal:AbortSignal.timeout(8500)})
@@ -73,7 +78,7 @@ function validate(s) {
       !Number.isInteger(s.pc) || s.pc<0 || s.pc>data.pc.length || !Number.isInteger(s.sessions) || s.sessions<0 ||
       !Number.isInteger(r.index) || !data.lessons[r.index] || !Number.isInteger(r.pos) || r.pos<0 || r.pos>5 ||
       !!r.finished!==(r.pos===5) || !Array.isArray(r.answers) || ![r.pos,r.pos+1].includes(r.answers.length) ||
-      !s.log || !s.due || !validWorkspace(s.workspace) || !validCourse(s.course) || !Object.keys(s.due).every(id=>tasks.has(id)) ||
+      !s.log || !s.due || !validPractice(s.free) || !validWorkspace(s.workspace) || !validCourse(s.course) || !Object.keys(s.due).every(id=>tasks.has(id)) ||
       !Object.values(s.log).every(v=>[v.solo,v.help,v.miss].every(Number.isSafeInteger) && Array.isArray(v.items)
         && v.items.every(x=>(tasks.has(x.id)||(x.id?.startsWith('card:')&&typeof x.title==='string'))&&[0,1,2].includes(x.mark)))) throw Error('format')
 }
@@ -192,7 +197,7 @@ $('gate').onsubmit=async event=>{
       phase==='key'?'Не удалось открыть занятие. Проверь пароль.':'Не удалось открыть занятия. Обнови страницу.'
   }finally{b.disabled=false}
 }
-$('lock').onclick=async()=>{await write;location.reload()}
+$('lock').onclick=async()=>{practice?.checkpoint();await write;location.reload()}
 window.addEventListener('storage',e=>{
   if(ready && (e.key===storage||e.key===null) && e.newValue!==previous)warn('В другой вкладке есть изменения. Открой занятие заново, чтобы их увидеть.')
 })
@@ -529,6 +534,7 @@ function render(goTop=false){
   showHistory()
   guide.summary()
   guide.projects()
+  practice.update()
   if(goTop){
     guide.closePanels()
     $('shortcuts').open=false

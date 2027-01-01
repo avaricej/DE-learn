@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="../cluster-orders.css?v=1">
   <link rel="stylesheet" href="style.css?v=10">
   <link rel="stylesheet" href="../walk.css?v=1">
-  <script type="module" src="app.mjs?v=auto1"></script>
+  <link rel="stylesheet" href="free.css?v=1">
+  <script type="module" src="app.mjs?v=free1"></script>
 </head>
 <body>
   <main>
@@ -69,6 +70,23 @@
       <div id="blockBar" class="flex"><b id="blockLabel"></b><button id="timer"></button></div>
       <section id="stage" class="paper" aria-label="Текущее задание"></section>
       <div class="flex" id="below"><span id="upcoming"></span><button id="skip" class="quiet">Пропустить</button></div>
+      <section id="freeEntry" aria-labelledby="freeLabel">
+        <h2 id="freeLabel">Свободная практика</h2>
+        <p>Любая тема, сколько угодно раз. План и оценка сохранятся.</p>
+        <div class="freeActions">
+          <button id="freeChoose">＋ Позаниматься дополнительно</button>
+          <button id="freeSuggest">Дай мне задание</button>
+        </div>
+        <div id="freeToday"></div>
+      </section>
+      <dialog id="free" aria-label="Свободная практика">
+        <div class="flex freeHead">
+          <button id="freeExit">← К плану</button>
+          <span id="freeMode">Свободная практика</span>
+          <button id="freeClock" hidden></button>
+        </div>
+        <div id="freeBody"></div>
+      </dialog>
       <p id="persistence" role="status"></p>
       <section id="tools" aria-label="Дополнительно">
         <details id="topics"><summary>КУРС · все темы</summary>
@@ -95,6 +113,8 @@
         </details>
         <details id="history"><summary>Мой прогресс</summary><div id="historyBody"></div></details>
         <details id="support"><summary>Как это работает</summary>
+          <p>В «Свободной практике» выбери тему или нажми «Дай мне задание». Сначала предлагаются ошибки и вопросы с подсказкой, потом давно пройденные и новые задания. После прохождения подборки можно повторять упражнения. Дополнительные ответы не меняют очередь и баллы основного плана.</p>
+          <p>Отсчёт начинается при открытии упражнения и продолжается на внешних сайтах. Нажми на время для паузы. «К плану» сохранит черновик без зачёта. Завершённые занятия учитываются в день окончания. Заметки и черновики синхронизируются вместе с «Сегодня».</p>
           <p>Китайский добавляется в конец дня. Выбери время в «Настроить» или в календаре. По умолчанию 30 минут, можно отключить на одну дату. После подключения устройств выбор времени и дни без занятия передаются вместе с календарём. Заметки и отметки передаются вместе с «Сегодня». Запрос для чата учитывает время и объём плана. Чат и сайт ведут прогресс отдельно.</p>
           <p>Английский есть каждый день в готовых режимах. В «Своём плане» добавь его через «Настроить». Начни с минуты интервью без субтитров. Ответь на один вопрос и сверь себя по тексту. Первые 30 занятий — B2, затем по 30 на C1 и C2. Можно заниматься 10 минут или выделить 45 минут и продолжить интервью либо посмотреть сериал. Личную ссылку на видео можно сохранить в «Настроить» → «Мои ссылки».</p>
           <p>Шаги и заметки сохраняются в «Сегодня». После последнего шага следующий урок откроется в другой день. Через 14 занятий круг повторится. Видео и звук с других сайтов остаются в их плеерах. Впиши время вручную, если хочешь вернуться к сцене.</p>
