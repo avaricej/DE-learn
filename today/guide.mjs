@@ -1,3 +1,4 @@
+import {sqlTasks,sqlHTML,bindSQL,sqlExercise} from './sql-ui.mjs?v=1'
 import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=speak1-cn1'
 import {mandarinMinutes,mandarinOptions,mandarinKey,setMandarinMinutes} from '../calendar/mandarin.mjs?v=1'
 import {drawMandarin} from './mandarin.mjs?v=2'
@@ -401,6 +402,19 @@ export function createGuide({practice,state,data,tasks,catalog,save,render,escap
     const pos=(ws.lab[kind]||0)%labs.length, c=labs[pos], q=c.practice||c
     exercise={title:c.title,context:c.context,visual:q.visual,question:q.question,code:q.setup||q.example}
     const draft='draft:'+c.id
+    const sql=kind==='sql'&&sqlTasks.get(c.id)
+    if(sql){
+      exercise=sqlExercise(sql)
+      const ui={e,table,fold,code}
+      $('stage').innerHTML=title(names[kind]+' · '+(pos+1)+' из '+labs.length,sql.title)+
+        sqlHTML(c.id,ws.notes[draft],ui)+
+        '<button class="primary" id="labDone" data-sql-next hidden>Завершить задание →</button>'+
+        '<button class="tip" id="labKeep">Сохранить и продолжить в другой раз</button>'
+      bindSQL($('stage'),c.id,{...ui,ws,draft:ws.notes,key:draft,save})
+      $('labDone').onclick=()=>{if(ws.notes['checked:'+draft]){ws.lab.sql=pos+1;finish()}}
+      $('labKeep').onclick=()=>finish(true)
+      return
+    }
     $('stage').innerHTML=title(names[kind]+' · '+(pos+1)+' из '+labs.length,c.title)+
       p(c.context)+(c.practice?p(q.setup):table(q.visual))+
       (c.practice?fold('Открыть пример и исходные данные',code(q.example)):code(q.example))+

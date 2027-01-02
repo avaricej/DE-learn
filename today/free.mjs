@@ -1,3 +1,4 @@
+import {sqlTasks,sqlHTML,bindSQL} from './sql-ui.mjs?v=1'
 import {bindSpeech,drillBox,writingBox,pastEnglish,historyPrompt,sameInterview,nextExcerpt,quizScore} from './speech.mjs?v=1'
 import {episodesFor,generic} from './shows.mjs?v=1'
 import {expressions} from './expressions.mjs?v=1'
@@ -229,7 +230,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(kind==='mandarin')return cn.menu()
     if(kind==='topic')entries=questions()
     else if(kind==='sql'||kind==='python'){
-      entries=labs(kind).map(x=>({id:x.id,title:x.title}))
+      entries=labs(kind).map(x=>({id:x.id,title:sqlTasks.get(x.id)?.title||x.title}))
       start=state.workspace.lab[kind]||0
     }else if(kind==='mock'){
       entries=[...rounds()].map(([id,items])=>({id,title:id,group:items.length+' в подборке'}))
@@ -269,7 +270,9 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(start<0||start>=entries.length)start=0
     entries=entries.map(x=>({...x,kind}))
     const first=entries[start]
-    show(heading(areas[kind])+(kind==='english'?button('reviewList','Проверить пройденное','primary')+button('interviews','Выбрать интервью по гостю','wide')+button('series','South Park или свой сериал','wide')+'<h3>Интервью · 90 уроков</h3>':'')+
+    const retries=kind==='sql'?entries.map((x,i)=>state.workspace.sqlChecks?.[x.id]?.retry?
+      button('pick',x.title+' · '+state.workspace.sqlChecks[x.id].retry,'wide',i):'').join(''):''
+    show(heading(areas[kind])+(retries?'<h3>Повторить после ошибки</h3>'+retries+'<h3>Все задания</h3>':'')+(kind==='english'?button('reviewList','Проверить пройденное','primary')+button('interviews','Выбрать интервью по гостю','wide')+button('series','South Park или свой сериал','wide')+'<h3>Интервью · 90 уроков</h3>':'')+
       (kind==='topic'?button('suggest','Дай мне задание','primary')+p('Или найди карточку справочника и короткие задания ниже.'):
       kind==='mock'?p('Выбери подборку. Отвечай по одному вопросу и сверяй себя. Закончить раунд можно в любой момент.'):
       button('pick','Начать · '+first.title,kind==='english'?'wide':'primary',start))+
@@ -300,6 +303,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(item.kind==='audio'&&!audio)return loadAudio(item)
     const key=draftKey(item)
     a=f.drafts[key]??={...item,ms:0}
+    if(a.kind==='sql'&&sqlTasks.has(a.id))a.title=sqlTasks.get(a.id).title
     a.at=Date.now()
     if(a.kind==='mock'&&a.id!=='bot'&&a.index==null){
       const past=f.recent.mock
@@ -358,6 +362,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   function lab(){
     const c=labs(a.kind).find(c=>c.id===a.id)
     if(!c)return
+    if(a.kind==='sql'&&sqlTasks.has(c.id))return sqlHTML(c.id,a.draft,{e,table,fold,code})
     const q=c.practice||c
     return p(c.context)+(c.practice?p(q.setup)+fold('Исходные данные и пример',code(q.example)):table(q.visual)+code(q.example))+
       '<h3>'+e(q.question)+'</h3><label for="freeCode">Напиши решение</label>'+
@@ -429,15 +434,17 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   function draw(top=true){
     const k=a.kind
     const content=isScene(a)?scenes.draw(a):questionTask(a)?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
+    const sql=k==='sql'&&sqlTasks.has(a.id)&&!questionTask(a)
     const ready=recall(a)?true:isScene(a)?a.step===3:questionTask(a)?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
     const finish=button('finish','Завершить занятие','primary')+
       fold('Уточнить время вручную','<label for="freeActual">Всего минут за это занятие. Оставь пустым, чтобы взять время с таймера.</label>'+
         '<input id="freeActual" type="number" min="0" step="any" data-field="actual" value="'+e(a.actual||'')+'" placeholder="Минуты">')
     show(heading(a.title)+(content??p('Материал недоступен. Проверь загрузку справочника или выбери другую тему.'))+
-      (content&&ready?finish:'')+
+      (content&&sql?'<div data-sql-next hidden>'+freeNote('Что запомнить о запросе?')+finish+'</div>':content&&ready?finish:'')+
       '<div class="freeOther">'+button('menu','К выбору тем','quiet')+button('discard','Убрать черновик','quiet')+'</div>'+
       '<p class="footline">Время идёт и в другой вкладке. Нажми на таймер для паузы. «К плану» сохранит место без зачёта.</p>'+
       '<div id="freeConfirm" hidden>'+p('Удалить этот черновик вместе с ответом и временем?')+button('remove','Удалить','wide')+button('keep','Оставить','wide')+'</div>',top)
+    if(sql)bindSQL(body,a.id,{e,table,fold,code,ws:state.workspace,draft:a,key:'draft',save:persist})
     if(k==='mandarin')bindTyping(body)
     if(k==='english'&&!generated(a)){
       const unit=chosen(a)||{title:a.showName||a.title,scene:'Чего хочет один герой и как отвечает другой?'}
@@ -453,6 +460,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   function redraw(top=true){persist();draw(top)}
   function finish(){
     if(!a)return
+    if(a.kind==='sql'&&sqlTasks.has(a.id)&&!a['checked:draft'])return
     const input=$('freeActual')
     if(input&&!input.validity.valid){input.closest('details').open=true;input.reportValidity();return}
     const ms=input?.value?Math.round(Number(input.value)*60000):elapsed()

@@ -10,6 +10,8 @@ const assets = new Map([
   ['/cloud-store.mjs', ['cloud-store.mjs','text/javascript']],
   ['/today/', ['today/index.html', 'text/html']],
   ['/today/index.html', ['today/index.html', 'text/html']],
+  ...['sql-tasks','sql-check','sql-worker','sql-ui'].map(name=>['/today/'+name+'.mjs',['today/'+name+'.mjs','text/javascript']]),
+  ['/today/sql.css', ['today/sql.css', 'text/css']],
   ['/today/style.css', ['today/style.css', 'text/css']],
   ['/today/app.mjs', ['today/app.mjs', 'text/javascript']],
   ['/today/free.mjs', ['today/free.mjs', 'text/javascript']],
@@ -43,11 +45,16 @@ const assets = new Map([
   ['/business/style.css', ['business/style.css', 'text/css']],
   ['/business/app.js', ['business/app.js', 'text/javascript']],
 ]);
+for(const file of ['walk.mjs','walk.css','cluster-orders.mjs','cluster-orders.css','calendar/slots.mjs']){
+  assets.set('/'+file,[file,file.endsWith('.css')?'text/css':'text/javascript'])
+}
 const host = '127.0.0.1';
 const port = Number(process.env.DE_LEARN_PORT ?? 8765);
 
 createServer(async (request, response) => {
-  const asset = assets.get(request.url.split('?')[0]);
+  const path = request.url.split('?')[0];
+  const pg = /^\/today\/pg-0\.6\.4\/(?:index\.js|chunk-[A-Z0-9]+\.js|(?:initdb|pglite)\.wasm|pglite\.data)$/.test(path);
+  const asset = pg ? [path.slice(1), path.endsWith('.js')?'text/javascript':path.endsWith('.wasm')?'application/wasm':'application/octet-stream'] : assets.get(path);
   if (!asset) {
     response.writeHead(404).end();
     return;
@@ -56,7 +63,7 @@ createServer(async (request, response) => {
   try {
     const content = await readFile(new URL(file, import.meta.url));
     response.writeHead(200, {
-      'Content-Type': type + '; charset=utf-8',
+      'Content-Type': type + (type.startsWith('application/')?'':'; charset=utf-8'),
       'Cache-Control': 'no-store',
     }).end(content);
   } catch {

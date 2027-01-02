@@ -1,0 +1,15 @@
+.sqlLab .tablebox{margin:12px 0;max-width:100%;background:white}
+.sqlLab caption{text-align:left;padding:7px 10px;font-weight:700;color:var(--green)}
+.sqlLab :is(th,td){overflow-wrap:anywhere;font-size:14px;padding:7px 10px}
+.sqlLab .sqlOutput{font-size:15px;overflow-wrap:anywhere;margin:13px 0 6px}
+.sqlLab label{display:block;margin-top:16px;color:var(--dim);font-size:15px;font-weight:600}
+.sqlLab textarea{font:normal 16px/1.45 Consolas,monospace;tab-size:2;margin-bottom:8px}
+.sqlLab .footline{margin:9px 0}
+.sqlReport:not(:empty){margin:14px 0;overflow-wrap:anywhere}
+.sqlReport .feedback{margin:10px 0}
+.sqlReport h3{font-size:16px;margin-bottom:6px}
+.sqlReport ul{list-style:none;padding-left:0}
+.sqlReport li{margin:5px 0}
+.sqlReport pre{white-space:pre-wrap;overflow-wrap:anywhere}
+[data-sql-next][hidden]{display:none!important}
+@media(max-width:520px){.sqlLab :is(th,td){font-size:13px;padding:6px 5px}}
