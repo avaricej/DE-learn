@@ -1,6 +1,6 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=speak1'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=speak1-cn1'
 import {mandarinMinutes,mandarinOptions,mandarinKey,setMandarinMinutes} from '../calendar/mandarin.mjs?v=1'
-import {drawMandarin} from './mandarin.mjs?v=1'
+import {drawMandarin} from './mandarin.mjs?v=2'
 import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=1'
 import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=4'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
@@ -28,7 +28,7 @@ const linkLabels={mentor:'Материалы ментора',mock:'Telegram-бо
 const option=(e,v,l)=>'<option value="'+e(v)+'">'+e(l)+'</option>'
 const buttons=(e,id,label)=>'<button class="primary" id="'+id+'">'+e(label)+' →</button>'
 
-export function createGuide({state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,diagram,snapshot}){
+export function createGuide({practice,state,data,tasks,catalog,save,render,escape:e,table,code,fold,readLibrary,diagram,snapshot}){
   let date,ws,d,plan,block,interval,exercise,cnLength
   const route=projectPlan(data.pc)
   const source=()=>({...data.links,...ws.links})
@@ -534,7 +534,7 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
     else if(k==='english')drawEnglish({pack:data.english,ws,date,day:d,block,personal:source().english,
       save,finish,refresh:render,escape:e,link})
     else if(k==='mandarin')drawMandarin({stage:$('stage'),ws,day:d,date,minutes:block.min,
-      otherMinutes:block.start-plan[0].start,save,change:changeChinese,escape:e})
+      otherMinutes:block.start-plan[0].start,save,finish,practice,change:changeChinese,escape:e})
     else if(k==='audio')audio()
     else if(k==='topic'||k==='drill'){
       $('stage').innerHTML=title(names[k],catalog().size?'На сегодня всё повторили':'Справочник пока недоступен')+
@@ -559,7 +559,8 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
         (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):'')+
         (en.sceneWork?.written?p('Пересказ · '+en.sceneWork.written):'')).join('')
       const cn=row.mandarin
-      const chinese=cn&&(cn.note||cn.minutes)?p('Китайский'+(cn.minutes?' · план '+cn.minutes+' мин':'')+
+      const chinese=cn&&(cn.note||cn.minutes||cn.lesson)?p('Китайский'+
+        (cn.lesson?' · урок '+cn.lesson+' · выполнено шагов '+cn.step+'/5':'')+(cn.minutes?' · план '+cn.minutes+' мин':'')+
         (row.done.includes('mandarin1')?' · готово':row.skip.includes('mandarin1')?' · пропуск':' · в процессе')+
         (cn.note?' · '+cn.note:'')):''
       return fold(key+' · шагов с перерывами — '+row.done.length,list+practice+chinese)

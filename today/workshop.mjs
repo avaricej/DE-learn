@@ -1,6 +1,6 @@
-import {addPack,packPrompt,packTask,parsePack} from './packs.mjs?v=1'
+import {addPack,packPrompt,packTask,parsePack} from './packs.mjs?v=1-cn1'
 import {starter} from './starter.mjs?v=1'
-import {areas} from './practice.mjs?v=3'
+import {areas} from './practice.mjs?v=3-cn1'
 const $=id=>document.getElementById(id)
 
 // Explicit handoff. No account credentials, background agents or API requests.
@@ -38,9 +38,9 @@ export function workshop({f,e,p,heading,button,fold,show,begin,persist,leave,pic
       button('validate','3. Проверить подборку','wide')+'<div id="aiPreview" role="status"></div>'+
       '</details><h3>Готовые подборки</h3><div class="freeGrid">'+rows+'</div>'+picker())
     const hints=()=>{
-      const isEnglish=$('aiArea').value==='english'
-      $('aiSubject').placeholder=isEnglish?'Например, look after, take care of, look at':'Например, LEFT JOIN и NULL'
-      $('aiLevel').innerHTML=(isEnglish?['Понять фразу B2','Сравнить два смысла B2','Уловить оттенок C1']:['Один шаг','Сравнить два случая','Как на собеседовании']).map(x=>'<option>'+x+'</option>').join('')
+      const isEnglish=$('aiArea').value==='english',isChinese=$('aiArea').value==='mandarin'
+      $('aiSubject').placeholder=isChinese?'Например, знакомство и вопрос об имени':isEnglish?'Например, look after, take care of, look at':'Например, LEFT JOIN и NULL'
+      $('aiLevel').innerHTML=(isChinese?['Первые слова','Короткий диалог','Новое условие']:isEnglish?['Понять фразу B2','Сравнить два смысла B2','Уловить оттенок C1']:['Один шаг','Сравнить два случая','Как на собеседовании']).map(x=>'<option>'+x+'</option>').join('')
     }
     $('aiArea').onchange=hints
     hints()

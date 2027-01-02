@@ -1,14 +1,13 @@
 import {bindSpeech,drillBox,writingBox,pastEnglish,historyPrompt,sameInterview,nextExcerpt,quizScore} from './speech.mjs?v=1'
 import {episodesFor,generic} from './shows.mjs?v=1'
 import {expressions} from './expressions.mjs?v=1'
-import {workshop} from './workshop.mjs?v=2'
+import {workshop} from './workshop.mjs?v=2-cn1'
 import {series,isScene} from './scene.mjs?v=2'
-import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=3'
-import {coursePrompt,safeUrl,interviewRounds} from './day.mjs?v=speak1'
+import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=3-cn1'
+import {coursePrompt,safeUrl,interviewRounds} from './day.mjs?v=speak1-cn1'
 import {localDate,orderOf,isRight} from './engine.mjs?v=3'
 import {hasQuiz} from './course.mjs?v=3'
-import {mandarinPrompt} from './mandarin.mjs?v=1'
-import {mandarinChoices,mandarinTask} from '../calendar/mandarin.mjs?v=1'
+import {chinesePractice,extraCard,extraPrompt,bindTyping,cnQuiz} from './mandarin.mjs?v=2'
 import {englishSession,unitFor} from './english.mjs?v=4'
 import {projectPlan,projectPosition,projectAddress,projectInstructions} from './projects.mjs?v=1'
 
@@ -19,7 +18,7 @@ const pCount=n=>n+' '+(n%100>=11&&n%100<=14?'занятий':n%10===1?'заня�
 const descriptions={
   mentor:'Разобрать тему в «КУРС»',topic:'Карточки и самопроверка',sql:'Написать запрос',
   python:'Решить задачу',pc:'Продолжить пет-проект',mock:'Ответить вслух или в боте',
-  english:'Сериал или интервью',mandarin:'Продолжить в CN',audio:'Выбрать выпуск',
+  english:'Сериал или интервью',mandarin:'32 урока · ситуации и вопросы',audio:'Выбрать выпуск',
   business:'Открыть практикум',custom:'Любое название и ссылка'
 }
 const heardKey='de-listen-v1'
@@ -112,9 +111,11 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   const ui={f,e,p,heading,button,fold,show,begin,persist,leave,picker}
   const packs=workshop(ui)
   const scenes=series({...ui,episodes,link,source,redraw,current:()=>a})
-  const actions={...packs.actions,...scenes.actions,reviewList,copyHistory,recall:openPast,clip:startClip,interviews}
+  const cn=chinesePractice({...ui,state,packs,current:()=>a,redraw})
+  const actions={...cn.actions,...packs.actions,...scenes.actions,reviewList,copyHistory,recall:openPast,clip:startClip,interviews}
   const generated=x=>x.id.startsWith('set:')
-  const exercise=id=>packs.question(id)||tasks.get(id)
+  const questionTask=x=>generated(x)||x.kind==='topic'||x.kind==='mandarin'&&cnQuiz(x.id)
+  const exercise=id=>cnQuiz(id)||packs.question(id)||tasks.get(id)
   function elapsed(){return a.ms+(started===null?0:Math.max(0,Date.now()-started))}
   function tick(){
     const label=stamp(Math.floor(elapsed()/1000)),running=started!==null
@@ -225,6 +226,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     leave()
     const recent=f.recent[kind]
     let start=0
+    if(kind==='mandarin')return cn.menu()
     if(kind==='topic')entries=questions()
     else if(kind==='sql'||kind==='python'){
       entries=labs(kind).map(x=>({id:x.id,title:x.title}))
@@ -400,15 +402,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
         link(links.mentor,'Открыть курс ментора')+'<label for="freeSubject">Тема урока, если уже выбрал</label>'+
         '<input id="freeSubject" maxlength="160" data-field="subject" value="'+e(a.subject||'')+'" placeholder="Или оставь пустым для следующей темы">'+
         copy('Скопировать запрос в «КУРС»')+freeNote()
-      case 'mandarin':{
-        const prev=Object.keys(ws.days).sort().reverse().find(day=>ws.days[day].mandarin?.note)
-        const mins=a.minutes||15
-        return memory(previous||ws.days[prev]?.mandarin.note)+
-          '<label for="freeMinutes">На сколько минут попросить задание в CN?</label><select id="freeMinutes">'+
-          mandarinChoices.filter(Boolean).map(n=>'<option value="'+n+'" '+(n===mins?'selected':'')+'>'+n+' мин</option>').join('')+
-          '</select>'+p(mandarinTask(mins))+p('Вставь запрос в чат «Уроки» проекта CN. Это ориентир, заниматься можно дольше.')+
-          copy('Скопировать запрос в «Уроки»')+freeNote()
-      }
+      case 'mandarin':return extraCard(a,ws)+copy('Скопировать задание в «Уроки»')+freeNote()
       case 'pc':{
         const step=project.steps.find(x=>String(x.key)===a.id)
         if(!step)return
@@ -434,8 +428,8 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   }
   function draw(top=true){
     const k=a.kind
-    const content=isScene(a)?scenes.draw(a):generated(a)||k==='topic'?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
-    const ready=recall(a)?true:isScene(a)?a.step===3:generated(a)||k==='topic'?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
+    const content=isScene(a)?scenes.draw(a):questionTask(a)?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
+    const ready=recall(a)?true:isScene(a)?a.step===3:questionTask(a)?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
     const finish=button('finish','Завершить занятие','primary')+
       fold('Уточнить время вручную','<label for="freeActual">Всего минут за это занятие. Оставь пустым, чтобы взять время с таймера.</label>'+
         '<input id="freeActual" type="number" min="0" step="any" data-field="actual" value="'+e(a.actual||'')+'" placeholder="Минуты">')
@@ -444,6 +438,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       '<div class="freeOther">'+button('menu','К выбору тем','quiet')+button('discard','Убрать черновик','quiet')+'</div>'+
       '<p class="footline">Время идёт и в другой вкладке. Нажми на таймер для паузы. «К плану» сохранит место без зачёта.</p>'+
       '<div id="freeConfirm" hidden>'+p('Удалить этот черновик вместе с ответом и временем?')+button('remove','Удалить','wide')+button('keep','Оставить','wide')+'</div>',top)
+    if(k==='mandarin')bindTyping(body)
     if(k==='english'&&!generated(a)){
       const unit=chosen(a)||{title:a.showName||a.title,scene:'Чего хочет один герой и как отвечает другой?'}
       const row=recall(a)?saved(a):null
@@ -480,6 +475,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       (another!=null?button('clip','Дальше в этом интервью · '+english[another].title,'primary',another):'')+
       (last.kind==='english'&&!extra&&!scene&&!recall(last)?fold('Другие фрагменты этого интервью',clips(+last.id)):'')+
       (recall(last)?button('reviewList','К пройденным видео','primary'):'')+
+      (last.kind==='mandarin'&&!extra?cn.after(last):'')+
       stats(localDate(),true)+(extra?packs.next(last.id):scene?button('series','Выбрать следующую сцену','primary'):'')+
       button('again',scene?'Повторить эту сцену':extra?'Повторить вопрос':'Продолжить эту тему',extra||scene||recall(last)||another!=null?'wide':'primary')+
       (next?button('next',({english:'Следующий урок по порядку',audio:'Следующий выпуск',pc:'Следующий шаг проекта',mentor:'Следующая тема у ментора'})[last.kind]||'Следующее задание','wide'):'')+
@@ -516,7 +512,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   }
   async function copy(){
     const status=$('freeStatus'),box=$('freePrompt')
-    box.value=a.kind==='mentor'?coursePrompt(a.subject?.trim()||undefined):mandarinPrompt(a.minutes||15,0)
+    box.value=a.kind==='mentor'?coursePrompt(a.subject?.trim()||undefined):extraPrompt(a,state.workspace)
     try{await navigator.clipboard.writeText(box.value);status.textContent='Скопировано. Вставь сообщение в чат.'}
     catch{box.hidden=false;box.select();status.textContent='Скопируй выделенный текст вручную.'}
   }
@@ -524,8 +520,9 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const btn=ev.target.closest('button')
     if(!btn||btn.disabled)return
     const {do:action,value,answer}=btn.dataset
-    if(answer!=null&&a&&(a.kind==='topic'||generated(a)))return grade(+answer)
+    if(answer!=null&&a&&questionTask(a))return grade(+answer)
     if(Object.hasOwn(actions,action))return actions[action](value)
+    if(action==='similar'&&last.kind==='mandarin'&&!generated(last))return cn.packFor(last)
     if(action==='similar'){
       const u=last.kind==='english'&&!generated(last)?chosen(last):null
       return packs.library(last.kind,u?topicFor(u,u.phrases||expressions[+lessonId(last)]):last.title,true)
@@ -578,12 +575,14 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(ev.target.id==='freeMinutes'){a.minutes=+ev.target.value;redraw(false)}
   }
   $('freeInterviews').onclick=()=>{enter();interviews()}
+  function chinese(n){enter();cn.menu(n)}
+  $('freeMandarin').onclick=()=>chinese()
   $('freeReview').onclick=()=>{enter();reviewList()}
   $('freePacks').onclick=()=>{enter();packs.library()}
   $('freeSeries').onclick=()=>{enter();scenes.list()}
   $('freeChoose').onclick=menu
   $('freeSuggest').onclick=recommend
-  return {update,checkpoint,dispose(){
+  return {update,checkpoint,chinese,dispose(){
     version++
     clearInterval(interval)
     document.removeEventListener('visibilitychange',visibility)

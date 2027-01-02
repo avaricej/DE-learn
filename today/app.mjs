@@ -1,10 +1,10 @@
 import '../cluster-orders.mjs?v=1'
 import {readCalendar,parseCalendar,applyCalendar} from '../calendar/preferences.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
-import {createGuide} from './guide.mjs?v=speak1'
-import {freePractice} from './free.mjs?v=3'
-import {validPractice} from './practice.mjs?v=3'
-import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=speak1'
+import {createGuide} from './guide.mjs?v=speak1-cn1'
+import {freePractice} from './free.mjs?v=3-cn1'
+import {validPractice} from './practice.mjs?v=3-cn1'
+import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=speak1-cn1'
 import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
 import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
 
@@ -29,7 +29,7 @@ const lesson=()=>guide?.studying?state.course?.active:null
 function connect(){
   practice?.dispose()
   guide?.dispose()
-  guide=createGuide({state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,diagram,snapshot})
+  guide=createGuide({practice:n=>practice.chinese(n),state,data,tasks,catalog:()=>cards,save,render,escape,table,code,fold,readLibrary,diagram,snapshot})
   practice=freePractice({state,guide,data,tasks,catalog:()=>cards,save,escape,table,code,fold,
     readLibrary,diagram,snapshot,theory,studyNotes,choice,support,blocked:()=>blocked})
 }

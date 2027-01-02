@@ -1,4 +1,5 @@
-import {validPacks} from './packs.mjs?v=1'
+import {validPacks} from './packs.mjs?v=1-cn1'
+import {validCnDraft,cnQuiz} from './mandarin.mjs?v=2'
 import {validSpeech} from './speech.mjs?v=1'
 import {localDate,plus} from './engine.mjs?v=3'
 
@@ -21,7 +22,7 @@ export function validPractice(f){
     Object.entries(f.days).every(([day,items])=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&object(items)&&
       Object.entries(items).every(([k,x])=>validKind(k)&&natural(x?.ms)&&natural(x?.count)))&&
     Object.entries(f.drafts).every(([key,a])=>validKind(a?.kind)&&key===draftKey(a)&&natural(a.ms)&&validSpeech(a)&&
-      typeof a.title==='string'&&typeof a.id==='string'&&(!a.parts||Array.isArray(a.parts)))&&
+      typeof a.title==='string'&&typeof a.id==='string'&&validCnDraft(a)&&(!a.parts||Array.isArray(a.parts)))&&
     Object.entries(f.recent).every(([key,x])=>validKind(key)&&object(x)&&typeof x.id==='string')&&
     Object.values(f.reviews).every(x=>[0,1,2].includes(x?.mark)&&typeof x.date==='string')
 }
@@ -56,6 +57,8 @@ export function completePractice(f,a,date){
   // The latest notes remain readable without storing a full copy of every exercise.
   const entries=f.entries??=[]
   const row={date,kind:a.kind,title:a.subject?.trim()||last.title,ms:a.ms,note:last.note}
+  const chineseQuiz=a.kind==='mandarin'&&cnQuiz(a.id)
+  if(a.kind==='mandarin'&&(chineseQuiz||a.id.startsWith('cn-extra-')))row.lesson=a.id.split('-').at(-1)
   if(a.kind==='english'&&!generated){
     row.lesson=a.id.replace(/^recall:/,'')
     row.recall=recall
@@ -69,8 +72,8 @@ export function completePractice(f,a,date){
   if(entries.length>100)entries.shift()
   if(a.kind==='mock')last.next=(a.index||0)+1
   if(a.kind==='custom')Object.assign(last,{task:a.task,url:a.url})
-  if(!scene&&!generated&&!recall)f.recent[a.kind]=last
-  if((generated||a.kind==='topic')&&[0,1,2].includes(a.mark))f.reviews[a.id]={date,mark:a.mark,order:f.count}
+  if(!scene&&!generated&&!recall&&!chineseQuiz)f.recent[a.kind]=last
+  if((generated||chineseQuiz||a.kind==='topic')&&[0,1,2].includes(a.mark))f.reviews[a.id]={date,mark:a.mark,order:f.count}
   delete f.drafts[draftKey(a)]
   return true
 }

@@ -32,6 +32,8 @@ const assets = new Map([
   ['/calendar/preferences.mjs', ['calendar/preferences.mjs', 'text/javascript']],
   ['/calendar/mandarin.mjs', ['calendar/mandarin.mjs', 'text/javascript']],
   ['/today/mandarin.mjs', ['today/mandarin.mjs', 'text/javascript']],
+  ['/today/mandarin-course.mjs', ['today/mandarin-course.mjs', 'text/javascript']],
+  ['/today/mandarin.css', ['today/mandarin.css', 'text/css']],
   ['/calendar/', ['calendar/index.html','text/html']],
   ['/listen/', ['listen/index.html','text/html']],
   ['/prompts/', ['prompts/index.html','text/html']],

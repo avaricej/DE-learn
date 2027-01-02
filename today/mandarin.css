@@ -1,0 +1,40 @@
+.cnCourse{overflow-wrap:anywhere}
+.cnCourse h2:focus{outline:none}
+.cnCourse b[lang="zh-Hans"]{white-space:nowrap;color:var(--green)}
+.cnTop,.cnControls,.cnGroup button{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.cnTop{margin-bottom:10px}
+.cnTop .kicker{margin:0}
+.cnTop select{margin:0;min-height:44px;width:auto;max-width:45%;padding:7px 9px;font-size:15px}
+.cnCourse .cnMap{margin:10px 0 18px;padding:0 14px;border-radius:14px;background:var(--wash);border:1px solid var(--border)}
+.cnMap summary{min-height:46px;color:var(--green);font-size:15px}
+.cnMap progress{display:block;width:100%;height:9px;accent-color:var(--green)}
+.cnMap p,.cnMeta,.cnResult,.cnGroup small{font-size:14px;color:var(--dim);line-height:1.45}
+.cnMap p,.cnCourse .cnMeta{margin:10px 0}
+.cnGroup{border-top:1px solid var(--border)}
+.cnGroup summary{color:var(--ink)}
+.cnGroup button{padding:9px 11px;width:100%;font-size:15px;background:#fff;border-color:var(--border);text-align:left;margin:5px 0 8px;line-height:1.35;font-weight:500}
+.cnGroup small{white-space:nowrap;font-size:13px;font-weight:500}
+.cnGroup [aria-current]{color:var(--green);background:var(--mint);border-color:var(--green)}
+.cnDots{display:flex;gap:5px;margin:15px 0}
+.cnDots i{flex:1;height:6px;border-radius:6px;background:#dfe9e5}
+.cnDots .past{background:var(--green)}
+.cnDots .here{background:#91e2b7;border:1px solid var(--green)}
+.cnCourse h3{margin:10px 0 9px}
+.cnModel{display:grid;gap:3px;padding:16px;margin:10px 0;border-radius:14px;background:var(--mint);text-align:center}
+.cnModel strong{font-size:clamp(23px,5vw,31px);line-height:1.35}
+.cnModel span,.cnResult,.cnMore{color:var(--green);font-weight:650}
+.cnEntry{margin-top:12px}
+.cnResult:not(:empty){margin:10px 0}
+.cnControls{margin-top:14px;flex-wrap:wrap}
+.cnControls button{min-height:50px;font-size:15px}
+#stage .cnControls .primary,#freeBody .cnControls .primary{margin:0;width:auto;flex:1 1 160px}
+.cnCourse .quiet{margin-top:10px;color:var(--green)}
+.cnCourse #cnRequest{margin:6px 0}
+.cnCourse .cnMore{background:var(--mint);border-color:#bddbce}
+.freeLinks #freeMandarin{grid-column:1 / -1}
+@media(max-width:420px){
+  .cnCourse .cnMap{padding-inline:10px}
+  .cnTop .kicker{letter-spacing:.04em}
+  .cnGroup button{flex-wrap:wrap;gap:3px 6px}
+  .cnControls button{padding-inline:10px}
+}
