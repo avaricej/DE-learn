@@ -1,6 +1,6 @@
 import {addPack,packPrompt,packTask,parsePack} from './packs.mjs?v=1'
 import {starter} from './starter.mjs?v=1'
-import {areas} from './practice.mjs?v=2'
+import {areas} from './practice.mjs?v=3'
 const $=id=>document.getElementById(id)
 
 // Explicit handoff. No account credentials, background agents or API requests.
@@ -23,6 +23,7 @@ export function workshop({f,e,p,heading,button,fold,show,begin,persist,leave,pic
     }).join('')
     show(heading('Задания от Codex')+p('Выбери готовую подборку или подготовь новую в чате. Оценка за день не изменится.')+
       '<details id="makePack" class="help" '+(expanded?'open':'')+'><summary>＋ Создать подборку через Codex</summary>'+
+      p('Выбери тему → отправь запрос в чат Codex → верни сюда ответ целиком. В конце нажми «Добавить в мою практику».')+
       '<label for="aiArea">Направление</label><select id="aiArea">'+options(types.map(x=>[x,areas[x]]),area)+'</select>'+
       '<label for="aiSubject">Что хочешь потренировать?</label><input id="aiSubject" maxlength="220" value="'+e(topic)+'" placeholder="Например, LEFT JOIN и NULL">'+
       '<div class="packOptions"><label>Сложность<select id="aiLevel"><option>Один шаг</option><option>Сравнить два случая</option><option>Как на собеседовании</option></select></label>'+
@@ -36,6 +37,13 @@ export function workshop({f,e,p,heading,button,fold,show,begin,persist,leave,pic
       '<label for="aiFile">Или открой файл .json</label><input type="file" accept=".json,application/json" id="aiFile">'+
       button('validate','3. Проверить подборку','wide')+'<div id="aiPreview" role="status"></div>'+
       '</details><h3>Готовые подборки</h3><div class="freeGrid">'+rows+'</div>'+picker())
+    const hints=()=>{
+      const isEnglish=$('aiArea').value==='english'
+      $('aiSubject').placeholder=isEnglish?'Например, look after, take care of, look at':'Например, LEFT JOIN и NULL'
+      $('aiLevel').innerHTML=(isEnglish?['Понять фразу B2','Сравнить два смысла B2','Уловить оттенок C1']:['Один шаг','Сравнить два случая','Как на собеседовании']).map(x=>'<option>'+x+'</option>').join('')
+    }
+    $('aiArea').onchange=hints
+    hints()
     $('aiReply').oninput=()=>{$('aiPreview').replaceChildren()}
     $('aiFile').onchange=async ev=>{
       const file=ev.target.files?.[0],target=$('aiReply'),preview=$('aiPreview')

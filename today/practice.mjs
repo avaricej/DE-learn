@@ -1,4 +1,5 @@
 import {validPacks} from './packs.mjs?v=1'
+import {validSpeech} from './speech.mjs?v=1'
 import {localDate,plus} from './engine.mjs?v=3'
 
 export const areas={
@@ -14,11 +15,12 @@ export function validPractice(f){
   if(f==null)return true
   if(!validPacks(f.sets))return false
   if(f.lastScene!=null&&(!object(f.lastScene)||typeof f.lastScene.id!=='string'||typeof f.lastScene.title!=='string'))return false
-  if(f.entries!=null&&(!Array.isArray(f.entries)||!f.entries.every(x=>validKind(x?.kind)&&typeof x.title==='string'&&natural(x.ms))))return false
+  if(f.entries!=null&&(!Array.isArray(f.entries)||!f.entries.every(x=>validKind(x?.kind)&&typeof x.title==='string'&&natural(x.ms)&&validSpeech(x)&&
+    (x.lesson==null||typeof x.lesson==='string')&&(x.phrase==null||typeof x.phrase==='string'))))return false
   return object(f)&&natural(f.count)&&[f.days,f.drafts,f.recent,f.reviews].every(object)&&
     Object.entries(f.days).every(([day,items])=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&object(items)&&
       Object.entries(items).every(([k,x])=>validKind(k)&&natural(x?.ms)&&natural(x?.count)))&&
-    Object.entries(f.drafts).every(([key,a])=>validKind(a?.kind)&&key===draftKey(a)&&natural(a.ms)&&
+    Object.entries(f.drafts).every(([key,a])=>validKind(a?.kind)&&key===draftKey(a)&&natural(a.ms)&&validSpeech(a)&&
       typeof a.title==='string'&&typeof a.id==='string'&&(!a.parts||Array.isArray(a.parts)))&&
     Object.entries(f.recent).every(([key,x])=>validKind(key)&&object(x)&&typeof x.id==='string')&&
     Object.values(f.reviews).every(x=>[0,1,2].includes(x?.mark)&&typeof x.date==='string')
@@ -44,6 +46,7 @@ export function completePractice(f,a,date){
   const last={id:a.id,title:a.title,note:a.note||'',date}
   const scene=a.kind==='english'&&a.id.startsWith('scene:')
   const generated=a.id.startsWith('set:')
+  const recall=a.kind==='english'&&a.id.startsWith('recall:')
   if(scene){
     last.title=a.showName?.trim()||a.title
     last.phrase=a.phrase||''
@@ -52,11 +55,21 @@ export function completePractice(f,a,date){
   }
   // The latest notes remain readable without storing a full copy of every exercise.
   const entries=f.entries??=[]
-  entries.push({date,kind:a.kind,title:a.subject?.trim()||last.title,ms:a.ms,note:last.note})
+  const row={date,kind:a.kind,title:a.subject?.trim()||last.title,ms:a.ms,note:last.note}
+  if(a.kind==='english'&&!generated){
+    row.lesson=a.id.replace(/^recall:/,'')
+    row.recall=recall
+    row.written=last.written=scene?a.note||'':a.written||''
+    row.phrase=scene?a.phrase||'':a.note||''
+    if(a.wordQuiz)row.wordQuiz=a.wordQuiz
+    if(a.meaningCheck)row.meaningCheck=a.meaningCheck
+    if(!scene&&row.written)row.note=[row.written,row.note].filter(Boolean).join(' · ')
+  }
+  entries.push(row)
   if(entries.length>100)entries.shift()
   if(a.kind==='mock')last.next=(a.index||0)+1
   if(a.kind==='custom')Object.assign(last,{task:a.task,url:a.url})
-  if(!scene&&!generated)f.recent[a.kind]=last
+  if(!scene&&!generated&&!recall)f.recent[a.kind]=last
   if((generated||a.kind==='topic')&&[0,1,2].includes(a.mark))f.reviews[a.id]={date,mark:a.mark,order:f.count}
   delete f.drafts[draftKey(a)]
   return true

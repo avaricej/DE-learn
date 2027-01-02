@@ -1,8 +1,8 @@
-import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=cn1'
+import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=speak1'
 import {mandarinMinutes,mandarinOptions,mandarinKey,setMandarinMinutes} from '../calendar/mandarin.mjs?v=1'
 import {drawMandarin} from './mandarin.mjs?v=1'
 import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=1'
-import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=3'
+import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=4'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
 import {localDate,tally,prepare,orderOf} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
@@ -555,7 +555,9 @@ export function createGuide({state,data,tasks,catalog,save,render,escape:e,table
       const recordings=[row.previousEnglish,row.english].filter(Boolean)
       const practice=recordings.map(en=>p('Английский · '+savedTitle(data.english,en)+
         (en.finished?' · готово':' · не закончено'))+(en.rating!=null?p('На слух · '+ratingText[en.rating]):'')+
-        (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):'')).join('')
+        (en.written?p('Ответ · '+en.written):'')+
+        (en.phrase?p(en.phrase):'')+(en.bookmark?p(en.bookmark):'')+
+        (en.sceneWork?.written?p('Пересказ · '+en.sceneWork.written):'')).join('')
       const cn=row.mandarin
       const chinese=cn&&(cn.note||cn.minutes)?p('Китайский'+(cn.minutes?' · план '+cn.minutes+' мин':'')+
         (row.done.includes('mandarin1')?' · готово':row.skip.includes('mandarin1')?' · пропуск':' · в процессе')+

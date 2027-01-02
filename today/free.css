@@ -67,6 +67,22 @@ html:has(#free[open]){overflow:hidden}
 #freeBody .freeGrid{margin-top:12px}
 #freeBody .freeGrid small:first-child{margin:0 0 5px}
 #freeBody .wide{white-space:normal;overflow-wrap:anywhere}
+.speech,.speechTools{display:grid;gap:9px;margin:16px 0;overflow-wrap:anywhere}
+.speech{background:var(--wash);padding:16px;border-radius:14px;border:1px solid var(--border)}
+.speech button,.speechTools button{color:var(--green);border-color:#bddbce;line-height:1.35}
+.speech button[disabled]{color:var(--ink);opacity:.8}
+.speech .muted{color:var(--dim);font-size:14px}
+.speech h3,.speech p,.speech .feedback,.speech .note,.speech details.help,#freeBody .speech .help{margin:0}
+.speech p strong{color:var(--green)}
+.speech textarea{background:white;color:var(--ink);font-weight:400;margin-bottom:0}
+.speech section,.speech label,.speech details{min-width:0}
+.speech [data-result]:empty{display:none}
+.speech [data-result] b{margin:8px 0 4px}
+.speech [data-result] p+p{margin-top:6px}
+.speech [data-check],.speech [data-start],.speech [data-continue]{background:var(--mint)}
+.speech [data-word]{text-align:left}
+.speech [data-drill]{scroll-margin-top:90px}
+#engShow{font-size:16px;min-width:0;text-overflow:ellipsis}
 #freeBody h2+.kicker{margin-top:14px}
 #freeBody input+p,#freeBody input+details{margin-top:12px}
 #freeBody .quiet{overflow-wrap:anywhere}

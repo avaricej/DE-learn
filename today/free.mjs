@@ -1,12 +1,15 @@
-import {workshop} from './workshop.mjs?v=1'
-import {series,isScene} from './scene.mjs?v=1'
-import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=2'
-import {coursePrompt,safeUrl,interviewRounds} from './day.mjs?v=cn1'
+import {bindSpeech,drillBox,writingBox,pastEnglish,historyPrompt,sameInterview,nextExcerpt,quizScore} from './speech.mjs?v=1'
+import {episodesFor,generic} from './shows.mjs?v=1'
+import {expressions} from './expressions.mjs?v=1'
+import {workshop} from './workshop.mjs?v=2'
+import {series,isScene} from './scene.mjs?v=2'
+import {areas,freshPractice,draftKey,totals,duration,completePractice,suggest} from './practice.mjs?v=3'
+import {coursePrompt,safeUrl,interviewRounds} from './day.mjs?v=speak1'
 import {localDate,orderOf,isRight} from './engine.mjs?v=3'
 import {hasQuiz} from './course.mjs?v=3'
 import {mandarinPrompt} from './mandarin.mjs?v=1'
 import {mandarinChoices,mandarinTask} from '../calendar/mandarin.mjs?v=1'
-import {englishSession,unitFor} from './english.mjs?v=3'
+import {englishSession,unitFor} from './english.mjs?v=4'
 import {projectPlan,projectPosition,projectAddress,projectInstructions} from './projects.mjs?v=1'
 
 const $=id=>document.getElementById(id)
@@ -47,7 +50,58 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     ...[...tasks.values()].map(q=>({id:q.id,title:q.title,group:q.parts?'Собери решение':q.options?'Короткий вопрос':'Ответ числом'}))]
   const labs=k=>k==='sql'?allCards().filter(c=>c.id.startsWith('sql-')&&c.practice?.answer):data.labs
   const rounds=()=>new Map(['Базы данных','SQL','Python'].flatMap(k=>[...interviewRounds(catalog(),k,data.labs)]))
-  const english=data.english.units
+  const english=data.english.units,episodes=episodesFor(data.english.episodes)
+  const past=()=>pastEnglish(state.workspace,f,english,episodes,unitFor)
+  const recall=x=>x?.kind==='english'&&x.id.startsWith('recall:')
+  const topicFor=(unit,phrases)=>[unit?.level||'B2',unit?.title||unit?.name||'Разговорный английский',phrases?.map(([en])=>en).join(', ')].filter(Boolean).join(' · ').slice(0,220)
+  const lessonId=x=>x.id.replace(/^recall:/,'')
+  const chosen=x=>lessonId(x).startsWith('scene:')?episodes[Number(lessonId(x).slice(6))]:english[Number(lessonId(x))]
+  const saved=x=>past().find(row=>row.id===lessonId(x))
+  function reviewList(){
+    leave()
+    const rows=past()
+    show(heading('Проверить пройденный английский')+
+      (rows.length?p('Вспомни ответ по одному видео и проверь три выражения. Повтор не меняет очередь интервью.')+
+        rows.map((row,i)=>{
+          const last=f.entries?.findLast(x=>x.recall&&x.lesson===row.id)
+          const q=last?.wordQuiz||row.score
+          return button('recall',row.date+' · '+row.title+(q?.answers?.length===3?' · '+quizScore(q)+' из 3':''),i?'wide':'primary',row.id)
+        }).join('')+
+        '<h3>Подробный разбор в Codex</h3>'+
+        p('В запрос войдут вопросы и сохранённые ответы или заметки по последним видео (до двух). Если ты только говорил вслух, Codex спросит заново.')+
+        button('copyHistory','Скопировать запрос на проверку','wide')+
+        '<p id="pastStatus" role="status"></p><textarea hidden id="pastText" readonly rows="6" aria-label="Запрос на проверку пройденного"></textarea>':
+        p('В этой истории пока нет завершённых интервью или серий. Можно выбрать уже знакомый отрывок вручную.'))+
+      button('area','Выбрать интервью','wide','english')+button('series','Выбрать серию','wide')+picker())
+  }
+  async function copyHistory(){
+    const target=$('pastText'),status=$('pastStatus')
+    target.value=historyPrompt(past(),english,episodes)
+    try{await navigator.clipboard.writeText(target.value);status.textContent='Вставь запрос в чат Codex. Сайт ничего не отправлял.'}
+    catch{target.hidden=false;target.select();status.textContent='Скопируй выделенный запрос и вставь в чат.'}
+  }
+  function openPast(id){
+    const row=past().find(x=>x.id===id)
+    if(row)begin({id:'recall:'+id,title:row.title,kind:'english'})
+  }
+  function startClip(id){
+    if(english[+id])begin({kind:'english',id:String(+id),title:english[+id].title})
+  }
+  function clips(index){
+    const order=sameInterview(english,index)
+    return order.map(i=>button('clip',stamp(english[i].start)+' · '+english[i].title+' · '+english[i].level,'wide',i)).join('')
+  }
+  function interviews(){
+    leave()
+    const seen=new Set(),groups=[]
+    for(let i=0;i<english.length;i++){
+      if(seen.has(i))continue
+      const group=sameInterview(english,i)
+      for(const index of group)seen.add(index)
+      groups.push(fold(english[i].guest+' · '+group.length+' фрагм.',clips(i)))
+    }
+    show(heading('Одно интервью за раз')+p('Открой гостя и выбери фрагмент. После задания можно продолжить это же видео.')+groups.join('')+picker())
+  }
   const nextEnglish=()=>{
     const ws=state.workspace,date=localDate(),day=ws.days[date]
     const {session}=englishSession({...ws,days:{...ws.days,[date]:{...day}}},date)
@@ -57,8 +111,8 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   let a,started=null,interval,release,entries=[],last,audio,version=0
   const ui={f,e,p,heading,button,fold,show,begin,persist,leave,picker}
   const packs=workshop(ui)
-  const scenes=series({...ui,episodes:data.english.episodes,link,source,redraw,current:()=>a})
-  const actions={...packs.actions,...scenes.actions}
+  const scenes=series({...ui,episodes,link,source,redraw,current:()=>a})
+  const actions={...packs.actions,...scenes.actions,reviewList,copyHistory,recall:openPast,clip:startClip,interviews}
   const generated=x=>x.id.startsWith('set:')
   const exercise=id=>packs.question(id)||tasks.get(id)
   function elapsed(){return a.ms+(started===null?0:Math.max(0,Date.now()-started))}
@@ -140,6 +194,12 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     $('freeToday').innerHTML=(open.length?resumeButton(open[0]):'')+
       (s.count?fold('Сегодня ещё '+pCount(s.count)+' · '+duration(s.ms),stats(today,true)):'')
     $('freeToday').onclick=click
+    const stay=$('engStay'),moreEnglish=$('engMore')
+    if(stay)stay.onclick=()=>startClip(stay.dataset.clip)
+    if(moreEnglish)moreEnglish.onclick=()=>{
+      const i=+moreEnglish.dataset.unit
+      enter();packs.library('english',topicFor(english[i],expressions[i]),true)
+    }
     $('freeHistory')?.remove()
     const dates=Object.keys(f.days).sort().reverse().slice(0,7)
     if(dates.length)$('historyBody').insertAdjacentHTML('beforeend','<div id="freeHistory"><h3>Свободная практика</h3>'+
@@ -173,7 +233,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       entries=[...rounds()].map(([id,items])=>({id,title:id,group:items.length+' в подборке'}))
       entries.push({id:'bot',title:'Telegram-бот ментора',group:'Внешний мок'})
     }else if(kind==='english'){
-      entries=english.map((x,i)=>({id:String(i),title:x.title,group:(i+1)+' / '+english.length+' · '+x.level}))
+      entries=english.map((x,i)=>({id:String(i),title:x.title,group:(i+1)+' / '+english.length+' · '+x.guest+' · '+x.level}))
       start=nextEnglish()
     }else if(kind==='pc'){
       const current=projectPosition(state,project).current
@@ -207,7 +267,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     if(start<0||start>=entries.length)start=0
     entries=entries.map(x=>({...x,kind}))
     const first=entries[start]
-    show(heading(areas[kind])+(kind==='english'?button('series','Посмотреть South Park или свой сериал','primary')+'<h3>Интервью · 90 уроков</h3>':'')+
+    show(heading(areas[kind])+(kind==='english'?button('reviewList','Проверить пройденное','primary')+button('interviews','Выбрать интервью по гостю','wide')+button('series','South Park или свой сериал','wide')+'<h3>Интервью · 90 уроков</h3>':'')+
       (kind==='topic'?button('suggest','Дай мне задание','primary')+p('Или найди карточку справочника и короткие задания ниже.'):
       kind==='mock'?p('Выбери подборку. Отвечай по одному вопросу и сверяй себя. Закончить раунд можно в любой момент.'):
       button('pick','Начать · '+first.title,kind==='english'?'wide':'primary',start))+
@@ -317,13 +377,16 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       freeNote('Что хочешь повторить?')
   }
   function listening(){
-    const x=english[+a.id]
+    const x=chosen(a)
     if(!x)return
+    if(recall(a))return p('По памяти · '+(x.guest||x.name))+
+      '<div class="note">'+e(x.question||x.scene)+'</div>'+writingBox+drillBox+
+      (x.guest?fold('Послушать заново',link(x.url,'Видео · '+stamp(x.start)+'–'+stamp(x.end))+link(x.transcript,'Текст фрагмента')):'')
     return p(x.guest+' · '+x.level)+'<div class="note"><b>На что обратить внимание</b>'+e(x.question)+'</div>'+
       p('Послушай от '+stamp(x.start)+' до '+stamp(x.end)+' без субтитров. Останови запись и ответь вслух.')+
       link(x.url,'Включить отрывок на YouTube')+link(x.track+'#t='+x.start+','+x.end,'Послушать без YouTube')+
       (a.revealed?'<div class="note">'+p(x.answer)+'</div>'+link(x.transcript,'Сверить с текстом')+
-        p('Повтори одну реплику за гостем. Теперь ответь своими словами.')+p(x.challenge)+fold('Пример',p(x.example))+freeNote('Какое выражение пригодится?'):
+        drillBox+p(x.challenge)+writingBox+freeNote('Какие выражения пригодятся? Запиши до трёх.'):
         button('reveal','Сверить ответ и потренироваться','primary'))
   }
   function external(){
@@ -372,7 +435,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   function draw(top=true){
     const k=a.kind
     const content=isScene(a)?scenes.draw(a):generated(a)||k==='topic'?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
-    const ready=isScene(a)?a.step===3:generated(a)||k==='topic'?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
+    const ready=recall(a)?true:isScene(a)?a.step===3:generated(a)||k==='topic'?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
     const finish=button('finish','Завершить занятие','primary')+
       fold('Уточнить время вручную','<label for="freeActual">Всего минут за это занятие. Оставь пустым, чтобы взять время с таймера.</label>'+
         '<input id="freeActual" type="number" min="0" step="any" data-field="actual" value="'+e(a.actual||'')+'" placeholder="Минуты">')
@@ -381,6 +444,12 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       '<div class="freeOther">'+button('menu','К выбору тем','quiet')+button('discard','Убрать черновик','quiet')+'</div>'+
       '<p class="footline">Время идёт и в другой вкладке. Нажми на таймер для паузы. «К плану» сохранит место без зачёта.</p>'+
       '<div id="freeConfirm" hidden>'+p('Удалить этот черновик вместе с ответом и временем?')+button('remove','Удалить','wide')+button('keep','Оставить','wide')+'</div>',top)
+    if(k==='english'&&!generated(a)){
+      const unit=chosen(a)||{title:a.showName||a.title,scene:'Чего хочет один герой и как отвечает другой?'}
+      const row=recall(a)?saved(a):null
+      bindSpeech(body,{state:a,unit,phrases:unit.phrases||expressions[+lessonId(a)]||generic,e,save:persist,
+        field:isScene(a)?'note':'written',ranch:lessonId(a)==='0',recall:recall(a),prior:row?.answer||row?.phrase})
+    }
     if($('freeNumber'))$('freeNumber').onsubmit=ev=>{
       ev.preventDefault()
       if($('freeValue').value.trim())grade($('freeValue').value.trim())
@@ -401,13 +470,19 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     persist()
     update()
     const extra=generated(last),scene=isScene(last)
-    const next=!extra&&!scene&&['english','python','sql','pc','audio','mentor'].includes(last.kind)
+    const another=last.kind==='english'&&!extra&&!scene&&!recall(last)?nextExcerpt(english,+last.id):undefined
+    const next=!extra&&!scene&&!recall(last)&&['english','python','sql','pc','audio','mentor'].includes(last.kind)
     const linked=!extra&&related()
     show('<p class="kicker">Занятие завершено · '+duration(ms)+'</p>'+heading(last.title)+
+      (last.written?p('Твой ответ · '+last.written):'')+
+      (last.wordQuiz?.answers.length===3?p('Выражения · '+quizScore(last.wordQuiz)+' из 3'):'')+
       (last.note?'<div class="note">'+e(last.note)+'</div>':'')+
+      (another!=null?button('clip','Дальше в этом интервью · '+english[another].title,'primary',another):'')+
+      (last.kind==='english'&&!extra&&!scene&&!recall(last)?fold('Другие фрагменты этого интервью',clips(+last.id)):'')+
+      (recall(last)?button('reviewList','К пройденным видео','primary'):'')+
       stats(localDate(),true)+(extra?packs.next(last.id):scene?button('series','Выбрать следующую сцену','primary'):'')+
-      button('again',scene?'Повторить эту сцену':extra?'Повторить вопрос':'Продолжить эту тему',extra||scene?'wide':'primary')+
-      (next?button('next',({english:'Следующий урок',audio:'Следующий выпуск',pc:'Следующий шаг проекта',mentor:'Следующая тема у ментора'})[last.kind]||'Следующее задание','wide'):'')+
+      button('again',scene?'Повторить эту сцену':extra?'Повторить вопрос':'Продолжить эту тему',extra||scene||recall(last)||another!=null?'wide':'primary')+
+      (next?button('next',({english:'Следующий урок по порядку',audio:'Следующий выпуск',pc:'Следующий шаг проекта',mentor:'Следующая тема у ментора'})[last.kind]||'Следующее задание','wide'):'')+
       (linked?button('related',linked.kind==='sql'?'Написать запрос по теме':linked.id.startsWith('card:')?'Разобрать тему по карточке':'Ещё вопрос по этой теме','wide'):'')+
       (['topic','sql','python','english','mandarin'].includes(last.kind)?button('similar','Ещё по теме через Codex','wide'):'')+
       button('suggest','Дай мне задание','wide')+picker()+back())
@@ -451,7 +526,10 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const {do:action,value,answer}=btn.dataset
     if(answer!=null&&a&&(a.kind==='topic'||generated(a)))return grade(+answer)
     if(Object.hasOwn(actions,action))return actions[action](value)
-    if(action==='similar')return packs.library(last.kind,isScene(last)?'B2 · разговорная речь, просьбы и ирония в диалогах':last.title,true)
+    if(action==='similar'){
+      const u=last.kind==='english'&&!generated(last)?chosen(last):null
+      return packs.library(last.kind,u?topicFor(u,u.phrases||expressions[+lessonId(last)]):last.title,true)
+    }
     switch(action){
       case 'menu':return menu()
       case 'exit':return exit()
@@ -499,6 +577,8 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   body.onchange=ev=>{
     if(ev.target.id==='freeMinutes'){a.minutes=+ev.target.value;redraw(false)}
   }
+  $('freeInterviews').onclick=()=>{enter();interviews()}
+  $('freeReview').onclick=()=>{enter();reviewList()}
   $('freePacks').onclick=()=>{enter();packs.library()}
   $('freeSeries').onclick=()=>{enter();scenes.list()}
   $('freeChoose').onclick=menu

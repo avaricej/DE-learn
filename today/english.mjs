@@ -1,4 +1,7 @@
 import {plus} from './engine.mjs?v=3'
+import {expressions} from './expressions.mjs?v=1'
+import {episodesFor} from './shows.mjs?v=1'
+import {bindSpeech,drillBox,writingBox,validSpeech,nextExcerpt} from './speech.mjs?v=1'
 const byId=id=>document.getElementById(id)
 export const ratingText=['Пока не понял','Понял с текстом','После повтора','С первого раза']
 const edition=3
@@ -61,7 +64,9 @@ export function englishSteps(minutes,review){
 }
 
 export function validEnglish(x){
-  return x==null||Number.isSafeInteger(x.index)&&x.index>=0&&
+  return x==null||Number.isSafeInteger(x.index)&&x.index>=0&&validSpeech(x)&&
+    (x.showId==null||Number.isSafeInteger(x.showId)&&x.showId>=-1)&&
+    (x.sceneWork==null||typeof x.sceneWork==='object'&&!Array.isArray(x.sceneWork)&&validSpeech(x.sceneWork))&&
     (x.episode==null||Number.isSafeInteger(x.episode)&&x.episode>=0)&&
     (x.watched==null||typeof x.watched==='boolean')&&
     (x.rating==null||Number.isInteger(x.rating)&&!!ratingText[x.rating])&&
@@ -77,7 +82,7 @@ const excerpt=u=>clock(u.start)+'–'+clock(u.end)
 export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh,escape:e,link}){
   const stage=byId('stage')
   const {session:s,previous}=englishSession(ws,date)
-  const {units,episodes}=pack
+  const {units}=pack,episodes=episodesFor(pack.episodes)
   const p=t=>'<p>'+e(t)+'</p>'
   const highlight=t=>'<div class="note">'+p(t)+'</div>'
   const details=(label,body)=>'<details class="help"><summary>'+e(label)+'</summary>'+body+'</details>'
@@ -99,7 +104,13 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
   const unit=unitFor(units,s)
   const number=units.indexOf(unit)+1
   const band=ranges.find(([a,b])=>number>=a&&number<=b)
-  const episode=episodes[(s.episode||0)%episodes.length]
+  const showId=s.showId??(s.episode||0)%episodes.length
+  const episode=episodes[showId]
+  const selected=showId===-1?unit:episode
+  const choice='<label for="engShow">Что смотреть дальше?</label><select id="engShow">'+
+    '<option value="-1" '+(showId===-1?'selected':'')+'>Продолжить это интервью</option>'+
+    episodes.map((ep,i)=>({ep,i})).sort((a,b)=>Number(!!b.ep.source)-Number(!!a.ep.source)).map(({ep,i})=>
+      '<option value="'+i+'" '+(showId===i?'selected':'')+'>'+e(ep.name)+'</option>').join('')+'</select>'
   const due=dueEnglish(ws,date)
   const legacy=!previous&&ws.notes.english?.trim()
   const reviews=due.length||Number(!!legacy)
@@ -122,12 +133,12 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
   let heading,body,next
   switch(id){
     case 'review':
-      heading='Вспомни по одной фразе'
+      heading='Вспомни выражения'
       body=p('Скажи одну фразу по-английски по памяти. Открой ответ для сверки. Если забыл, повтори образец вслух.')+
         due.map(({d,s:old})=>{
           const item=old.edition===edition?unitFor(units,old):null
           return '<div class="engRecall"><b>'+e(d+' · '+savedTitle(pack,old))+'</b>'+
-            p(old.phrase?.trim()?'Какую фразу ты записал в тот день?':item?.question||'Какую сцену ты выбрал?')+
+            p(old.phrase?.trim()?'Какие выражения ты записал в тот день?':item?.question||'Какую сцену ты выбрал?')+
             details('Сверить фразу',p(old.phrase?.trim()||item?.example||'Вспомни реплику из сцены.')+
               (old.bookmark?p('Сцена · '+old.bookmark):'')+(item?material(item):''))+'</div>'
         }).join('')+(legacy?details('Проверить прошлую запись',p(legacy)):'')
@@ -149,15 +160,14 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
       next='К повторению вслух'
       break
     case 'repeat':
-      heading='Повтори одну реплику'
+      heading='Потренируйся на том же видео'
       body=p(s.rating<2?'Найди в тексте 3–5 слов, которые пропустил. Послушай их, закрой текст и повтори вслух.':
-        'Послушай одну реплику с ответом. Поставь на паузу и повтори вслух в том же ритме. Сравни с оригиналом.')+material(unit)
+        'Послушай реплику с ответом. Поставь на паузу и повтори в том же ритме.')+material(unit)+drillBox
       next='Повторил вслух'
       break
     case 'say':
       heading='Теперь ответь сам'
-      body=p(unit.question)+highlight(unit.challenge)+
-        details('Пример ответа своими словами',p(unit.example))
+      body=p(unit.question)+highlight(unit.challenge)+writingBox
       next=block.min>=45?'К просмотру':block.min>10?'К практике':'К заметке'
       break
     case 'practice':
@@ -167,17 +177,17 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
       break
     case 'watch':
       heading='Посмотри на английском'
-      body=highlight(episode.name)+p(episode.scene)+p('Открой серию там, где обычно смотришь. Звук и субтитры — на английском. Смотри до 20 минут без пауз на перевод. Выбери один диалог на 1–2 минуты.')+
-        details('Вместо сериала · продолжить интервью',p('Вернись к разговору «'+unit.title+'». Продолжи с '+clock(unit.end)+' и слушай до 20 минут. Выбери вопрос ведущего и один ответ для пересказа.')+link(unit.url.replace(/&t=\d+s$/,'&t='+unit.end+'s'),'Продолжить с '+clock(unit.end))+transcript(unit))+
+      body=choice+(episode?highlight(episode.scene)+p('Смотри до 20 минут с английской озвучкой и английскими субтитрами. Выбери разговор на 1–2 минуты. Если сцена недоступна, выбери другое видео выше.')+
+        (episode.source?link(episode.source,'Описание сезона ↗'):''):
+        p('Продолжи с '+clock(unit.end)+' и слушай до 20 минут. Выбери один вопрос и ответ для пересказа.')+link(unit.url.replace(/&t=\d+s$/,'&t='+unit.end+'s'),'Продолжить с '+clock(unit.end))+transcript(unit))+
         link(personal,'Мой материал для английского')+bookmark
       next='Выбрал фрагмент'
       break
     case 'replay':
       heading='Разбери выбранный диалог'
-      body=(s.bookmark?highlight(s.bookmark):'')+p('1. Послушай 1–2 минуты без текста. Чего хотел один из собеседников?')+
+      body=p(selected?.name||unit.guest)+(s.bookmark?highlight(s.bookmark):'')+highlight(episode?.scene||'О чём спросил ведущий и что ответил гость?')+p('1. Послушай фрагмент без текста.')+
         p('2. Открой английские субтитры или текст. Найди одну пропущенную фразу и дважды скажи её вслух.')+
-        p('3. Снова закрой текст. Скажи двумя предложениями, чего хотел собеседник и что ему ответили.')+
-        details('Мне сложно',p('Сократи отрывок до одной реплики. Начни с “He wanted…” или “She asked…”.'))
+        p('3. Закрой текст. Ответь на вопрос в двух предложениях.')+writingBox+(episode?drillBox:'')
       next='Пересказал'
       break
     case 'discuss':
@@ -189,8 +199,10 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
       break
     case 'note':
       heading='Что повторить в следующий раз?'
-      body=p('Запиши одну полезную фразу. Если оставить поле пустым, для повторения появится пример из урока.')+
-        '<label for="engPhrase">Твоя фраза</label><textarea id="engPhrase" maxlength="800" rows="2" placeholder="Например, What surprised me was…">'+e(s.phrase||'')+'</textarea>'+
+      body=p('Запиши до трёх выражений, каждое с новой строки. Если оставить поле пустым, вернётся пример из интервью.')+
+        '<label for="engPhrase">Твои фразы</label><textarea id="engPhrase" maxlength="800" rows="3" placeholder="Например, What surprised me was…">'+e(s.phrase||'')+'</textarea>'+
+        details('Выражения из тренировки',(expressions[number-1]||[]).map(([en,ru])=>p(en+' — '+ru)).join(''))+
+        (s.written?details('Твой ответ',p(s.written)):'')+
         (block.min>=45||s.bookmark?bookmark:'')+details('Пример из занятия',p(unit.example))+
         p('Повторение через 1, 3, 7 и 14 дней. Ближайшее — '+plus(date,1)+'.')+
         (s.rating!=null?p('На слух · '+ratingText[s.rating]):'')+
@@ -198,6 +210,10 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
       next='Завершить английский'
       break
   }
+  const following=nextExcerpt(units,number-1)
+  const shortcuts=(id==='note'||id==='say')?
+    '<div class="speechTools">'+(following!=null?'<button type="button" id="engStay" data-clip="'+following+'">Ещё фрагмент этого интервью · '+e(clock(units[following].start))+'</button>':'')+
+    '<button type="button" id="engMore" data-unit="'+(number-1)+'">Ещё задания по этим фразам через Codex</button></div>':''
   const full=block.min>=45
   const progress='Английский · шаг '+(index+1)+' из '+steps.length
   const month=Object.entries(ws.days).filter(([d,row])=>d<date&&row.english?.edition===edition&&row.english.finished&&row.english.rating!=null).sort(([a],[b])=>a.localeCompare(b)).slice(-7).map(([,row])=>row.english.rating)
@@ -205,16 +221,35 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
   stage.innerHTML='<p class="kicker">'+e(progress)+'</p><h2 tabindex="-1">'+e(heading)+'</h2>'+
     '<p class="footline">'+(min?min+' мин · ':'')+'Занятие '+number+' из '+units.length+(s.index>=units.length?' · повторение':'')+' · '+e(band[2])+'</p>'+
     body+'<button class="primary" id="engNext">'+e(next)+' →</button>'+
-    '<div class="engControls">'+(index?'<button class="quiet" id="engBack">← Назад</button>':'')+
+    shortcuts+'<div class="engControls">'+(index?'<button class="quiet" id="engBack">← Назад</button>':'')+
     '<button class="quiet" id="engLength">'+(full?'Сегодня только 10 минут':'Интервью или сериал · 45 мин')+'</button></div>'+
     details('Весь план и материалы','<ol>'+steps.map((x,i)=>'<li'+(i===index?' aria-current="step"':'')+'>'+
-      (i<index?'✓ ':'')+({review:'Вспомнить фразы',listen:'Послушать без текста',check:'Сверить с текстом и оценить понимание',repeat:'Повторить вслух',say:'Ответить своими словами',practice:'Использовать выражение из примера',watch:'Посмотреть серию или послушать разговор',replay:'Пересказать сцену',discuss:'Обсудить',note:'Записать выражение'})[x.id]+(x.min?' · '+x.min+' мин':'')+'</li>').join('')+'</ol>'+
+      (i<index?'✓ ':'')+({review:'Вспомнить фразы',listen:'Послушать без текста',check:'Сверить с текстом и оценить понимание',repeat:'Повторить и проверить три выражения',say:'Ответить своими словами и сверить',practice:'Использовать выражение из примера',watch:'Посмотреть серию или послушать разговор',replay:'Пересказать сцену',discuss:'Обсудить',note:'Сохранить фразы'})[x.id]+(x.min?' · '+x.min+' мин':'')+'</li>').join('')+'</ol>'+
       p(instruction)+material(unit)+link(personal,'Мой материал для английского')+link('https://avaricej.github.io/DE-learn/listen/','Открыть аудиотеку')+
       p('Выбор длительности меняет план только на сегодня и сбрасывает таймер этого блока. Пропущенные дни не сдвигают уроки.'))+
     details('B2 → C1 → C2 · 90 занятий',report+
       p('Пройдено в новой программе — '+Math.min(90,s.index+Number(!!s.finished))+' из 90. Каждые 30 занятий меняется задача. После 90-го повторяются занятия 61–90.')+
       p('Уровни — ориентиры для аудирования. Переход зависит от завершённых занятий. Оценки помогают следить за пониманием. Фразы вернутся через 1, 3, 7 и 14 дней, до четырёх за раз.')+
       '<div id="engCatalog"></div>')
+  if(id==='say'||id==='repeat')bindSpeech(stage,{state:s,unit,phrases:expressions[number-1],e,save,ranch:number===1})
+  if(id==='replay'){
+    const sceneWork=s.sceneWork||{}
+    bindSpeech(stage,{state:sceneWork,unit:episode||{title:unit.guest,question:'О чём спросил ведущий и что ответил гость?',level:unit.level},
+      phrases:episode?.phrases,e,save:()=>{s.sceneWork=sceneWork;save()}})
+  }
+  if(byId('engShow'))byId('engShow').onchange=ev=>{
+    const id=Number(ev.target.value)
+    if(id===showId)return
+    if(s.sceneWork||s.bookmark){
+      s.sceneDrafts??={}
+      s.sceneDrafts[showId]={work:s.sceneWork,bookmark:s.bookmark}
+    }
+    s.showId=id
+    s.sceneWork=s.sceneDrafts?.[id]?.work
+    s.bookmark=s.sceneDrafts?.[id]?.bookmark||''
+    save()
+    refresh()
+  }
   const catalog=byId('engCatalog')
   catalog.parentElement.ontoggle=()=>{
     if(!catalog.parentElement.open||catalog.childElementCount)return
@@ -242,7 +277,7 @@ export function drawEnglish({pack,ws,date,day,block,personal,save,finish,refresh
   byId('engNext').onclick=()=>{
     if(id==='note'){finish();return}
     if(id==='review')s.reviewed=due.map(x=>x.d)
-    if(id==='watch')s.watched=true
+    if(id==='watch')s.watched=!!episode
     move(steps[index+1].id)
   }
   if(index)byId('engBack').onclick=()=>move(steps[index-1].id)
