@@ -58,7 +58,11 @@ export function record(state,tasks,date,value) {
   if (q.parts && (!Array.isArray(value)||value.length!==q.parts.length)) return false
   if (q.options && !q.options[value]) return false
   if (q.answer!=null && !String(value).trim()) return false
-  const correct = isRight(q,value)
+  return recordChecked(state,q,date,value,isRight(q,value))
+}
+export function recordChecked(state,q,date,value,correct){
+  const run=state.current
+  if(run.finished||graded(state)||run.ids[run.pos]!==q.id||typeof correct!=='boolean')return false
   const mark = correct ? (run.hint?1:2) : 0
   const repeat=state.log[date]?.items.some(r=>r.id===q.id)||false
   run.answers.push({value, mark, date, hint:run.hint,repeat})
@@ -82,6 +86,7 @@ export function nextReview(date,mark,previous) {
 export function proceed(state,date) {
   const run=state.current
   if (!graded(state)||run.finished) return false
+  delete run.writing
   run.pos++
   run.hint=false
   run.draft=null

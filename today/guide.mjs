@@ -1,11 +1,12 @@
+import {drawRepairs} from './retry.mjs?v=1'
 import {sqlTasks,sqlHTML,bindSQL,sqlExercise} from './sql-ui.mjs?v=1'
 import {names,modes,planFor,safeUrl,setupDay,complete,resume,pick,clock,timerLeft,pause,progress,interviewRounds} from './day.mjs?v=speak1-cn1'
 import {mandarinMinutes,mandarinOptions,mandarinKey,setMandarinMinutes} from '../calendar/mandarin.mjs?v=1'
 import {drawMandarin} from './mandarin.mjs?v=2'
-import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=1'
+import {mockForm,bindMockForm,drawReviews} from './mock.mjs?v=write1'
 import {drawEnglish,ratingText,savedTitle} from './english.mjs?v=4'
 import {projectPlan,projectPosition,selectProjectStep,toggleProjectStep,isChecked,projectAddress,projectInstructions} from './projects.mjs?v=1'
-import {localDate,tally,prepare,orderOf} from './engine.mjs?v=3'
+import {localDate,tally,prepare} from './engine.mjs?v=3'
 import {begin,unseen,reviewCandidate,switchStudy,recommend} from './course.mjs?v=3'
 
 const $=id=>document.getElementById(id)
@@ -456,27 +457,7 @@ export function createGuide({practice,state,data,tasks,catalog,save,render,escap
     bindMockForm($('stage'),ws,d,group,date,save,finish,e)
   }
   function errors(){
-    const hard=d.inputs[d.lastMock+':hard']
-    const mistakes=(state.log[date]?.items||[]).filter(r=>r.mark<2).map(row=>{
-      const q=tasks.get(row.id)||catalog().get(row.id.slice(5))
-      if(!q)return ''
-      const options=q.today?.options||q.options
-      const inputs=(q.context&&!q.today?p(q.context):'')+snapshot(q.before)+(Array.isArray(q.visual)?table(q.visual):'')+
-        (q.code?code(q.code):'')+(q.rule?p(q.rule):'')
-      const choices=options?'<ul>'+options.map(v=>'<li>'+e(v)+'</li>').join('')+'</ul>':
-        q.parts?code(orderOf(q,state.sessions).map(i=>q.parts[i]).join('\n')):''
-      const solution=p(q.explain||q.answer)+snapshot(q.after)+diagram(q.today?.visual?q.today:q)+
-        (q.parts?code(q.parts.join('\n')):'')
-      return fold(q.title,inputs+p(q.question)+choices+fold('Показать разбор',solution))
-    }).filter(Boolean).slice(0,3)
-    $('stage').innerHTML=title('Работа над ошибками','Объясни одно решение')+
-      (hard?'<div class="note">'+e(hard)+'</div>':'')+
-      '<div id="mockInReview" hidden></div>'+
-      (ws.mockReviews?.length?'':p(hard||mistakes.length?'Попробуй ответить ещё раз. Затем сравни с разбором и сформулируй одно правило своими словами.':'Пока ошибок нет. Объясни одно задание без подсказки. Измени одно число и проверь, что изменится в ответе.'))+
-      mistakes.join('')+
-      '<label for="reflection">Что я упустил и как проверю себя</label><textarea id="reflection" rows="3" maxlength="1100">'+e(d.inputs['fix:'+block.key]||'')+'</textarea>'+
-      buttons(e,'doneBlock','Разбор готов')
-    watch('reflection',d.inputs,'fix:'+block.key)
+    drawRepairs($('stage'),{state,date,day:d,block,finish,save,tasks,cards:catalog(),e,fold,table,diagram,code,snapshot})
   }
   function material(){
     const k=block.kind, text=block.task||instructions[k]||'Открой материал и выполни один шаг.'
@@ -557,9 +538,9 @@ export function createGuide({practice,state,data,tasks,catalog,save,render,escap
     if($('doneBlock'))$('doneBlock').onclick=()=>finish()
   }
   function summary(){
-    const inline=$('mockInReview'),queue=$('mockQueue')
-    if(inline){queue.hidden=true;queue.replaceChildren()}
-    drawReviews(inline||queue,ws,date,save,e,!!inline)
+    const queue=$('mockQueue')
+    if(block?.kind==='errors'){queue.hidden=true;queue.replaceChildren()}
+    else drawReviews(queue,ws,date,save,e)
     const body=$('historyBody')
     const days=Object.keys(ws.days).sort().reverse().slice(0,7)
     const notes=days.map(key=>{

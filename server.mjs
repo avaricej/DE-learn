@@ -10,6 +10,8 @@ const assets = new Map([
   ['/cloud-store.mjs', ['cloud-store.mjs','text/javascript']],
   ['/today/', ['today/index.html', 'text/html']],
   ['/today/index.html', ['today/index.html', 'text/html']],
+  ...['written','write-ui','write-keys','retry'].map(name=>['/today/'+name+'.mjs',['today/'+name+'.mjs','text/javascript']]),
+  ['/today/write.css', ['today/write.css','text/css']],
   ...['sql-tasks','sql-check','sql-worker','sql-ui'].map(name=>['/today/'+name+'.mjs',['today/'+name+'.mjs','text/javascript']]),
   ['/today/sql.css', ['today/sql.css', 'text/css']],
   ['/today/style.css', ['today/style.css', 'text/css']],

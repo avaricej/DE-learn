@@ -1,3 +1,5 @@
+import {mountWritten} from './write-ui.mjs?v=1'
+import {describe,dockerList,dockerTask} from './written.mjs?v=1'
 import {sqlTasks,sqlHTML,bindSQL} from './sql-ui.mjs?v=1'
 import {bindSpeech,drillBox,writingBox,pastEnglish,historyPrompt,sameInterview,nextExcerpt,quizScore} from './speech.mjs?v=1'
 import {episodesFor,generic} from './shows.mjs?v=1'
@@ -45,6 +47,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   const freeNote=(label='С чего продолжить в следующий раз?')=>
     '<label for="freeNote">'+e(label)+'</label><textarea id="freeNote" rows="2" maxlength="900" data-field="note" placeholder="Можно оставить пустым">'+e(a.note||'')+'</textarea>'
   const allCards=()=>[...catalog().values()]
+  const docker=dockerList(tasks)
   const questions=()=>[
     ...allCards().map(c=>({id:'card:'+c.id,title:c.title,group:'Справочник'})),
     ...[...tasks.values()].map(q=>({id:q.id,title:q.title,group:q.parts?'Собери решение':q.options?'Короткий вопрос':'Ответ числом'}))]
@@ -116,7 +119,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   const actions={...cn.actions,...packs.actions,...scenes.actions,reviewList,copyHistory,recall:openPast,clip:startClip,interviews}
   const generated=x=>x.id.startsWith('set:')
   const questionTask=x=>generated(x)||x.kind==='topic'||x.kind==='mandarin'&&cnQuiz(x.id)
-  const exercise=id=>cnQuiz(id)||packs.question(id)||tasks.get(id)
+  const exercise=id=>cnQuiz(id)||packs.question(id)||tasks.get(id)||dockerTask({id})
   function elapsed(){return a.ms+(started===null?0:Math.max(0,Date.now()-started))}
   function tick(){
     const label=stamp(Math.floor(elapsed()/1000)),running=started!==null
@@ -217,7 +220,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const list=drafts()
     show(heading('Чем займёмся?')+p('Тренируйся в своём темпе. Можно остановиться и вернуться сюда позже.')+
       button('suggest','Дай мне задание','primary')+
-      button('workshop','Задания от Codex','wide')+
+      button('docker','Docker · 2 задания','wide')+button('workshop','Задания от Codex','wide')+
       (list.length?'<h3>Можно продолжить</h3>'+list.map(resumeButton).join(''):'')+
       '<h3>Выбрать самому</h3><div class="freeGrid">'+Object.entries(areas).map(([k,label])=>
         '<button data-do="area" data-value="'+k+'"><b>'+e(label)+'</b><small>'+e(descriptions[k])+'</small></button>').join('')+
@@ -433,17 +436,31 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
   }
   function draw(top=true){
     const k=a.kind
-    const content=isScene(a)?scenes.draw(a):questionTask(a)?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
+    const c=questionTask(a)?card():null
+    const q=questionTask(a)?c||exercise(a.id):null
+    const manual=q&&(!c||hasQuiz(c))&&(!c||a.attempt||a.reason)&&(a.writing||a.mark==null&&!a.parts?.length&&!a.value)
+    const content=manual?(a.reason?p(a.reason):'')+'<div data-written></div>':isScene(a)?scenes.draw(a):questionTask(a)?question():k==='sql'||k==='python'?lab():k==='mock'?mock():k==='english'?listening():external()
     const sql=k==='sql'&&sqlTasks.has(a.id)&&!questionTask(a)
     const ready=recall(a)?true:isScene(a)?a.step===3:questionTask(a)?a.mark!=null:['sql','python','english'].includes(k)?a.revealed:true
     const finish=button('finish','Завершить занятие','primary')+
       fold('Уточнить время вручную','<label for="freeActual">Всего минут за это занятие. Оставь пустым, чтобы взять время с таймера.</label>'+
         '<input id="freeActual" type="number" min="0" step="any" data-field="actual" value="'+e(a.actual||'')+'" placeholder="Минуты">')
-    show(heading(a.title)+(content??p('Материал недоступен. Проверь загрузку справочника или выбери другую тему.'))+
-      (content&&sql?'<div data-sql-next hidden>'+freeNote('Что запомнить о запросе?')+finish+'</div>':content&&ready?finish:'')+
+    show(heading(manual?describe(q).title:a.title)+(content??p('Материал недоступен. Проверь загрузку справочника или выбери другую тему.'))+
+      (manual?'<div data-finish-written hidden>'+finish+'</div>':content&&sql?'<div data-sql-next hidden>'+freeNote('Что запомнить о запросе?')+finish+'</div>':content&&ready?finish:'')+
       '<div class="freeOther">'+button('menu','К выбору тем','quiet')+button('discard','Убрать черновик','quiet')+'</div>'+
       '<p class="footline">Время идёт и в другой вкладке. Нажми на таймер для паузы. «К плану» сохранит место без зачёта.</p>'+
       '<div id="freeConfirm" hidden>'+p('Удалить этот черновик вместе с ответом и временем?')+button('remove','Удалить','wide')+button('keep','Оставить','wide')+'</div>',top)
+    if(manual){
+      const draft=a, w=draft.writing??={hint:!!draft.hint}
+      const finishBox=body.querySelector('[data-finish-written]')
+      finishBox.hidden=!w.result?.ok
+      mountWritten(body.querySelector('[data-written]'),q,w,{table,snapshot,diagram,save:persist,round:state.sessions+f.count,
+        hinted(){draft.hint=true},
+        grade(result){
+          if(draft.mark==null){draft.mark=result.ok?(w.hint?1:2):0;draft.value=result.value??w.values.join('\n')}
+          finishBox.hidden=!result.ok
+        },after:()=>c?studyNotes(c):support(q)})
+    }
     if(sql)bindSQL(body,a.id,{e,table,fold,code,ws:state.workspace,draft:a,key:'draft',save:persist})
     if(k==='mandarin')bindTyping(body)
     if(k==='english'&&!generated(a)){
@@ -477,6 +494,7 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
     const next=!extra&&!scene&&!recall(last)&&['english','python','sql','pc','audio','mentor'].includes(last.kind)
     const linked=!extra&&related()
     show('<p class="kicker">Занятие завершено · '+duration(ms)+'</p>'+heading(last.title)+
+      (last.id===docker[0].id?button('dockerNext','Дальше · '+docker[1].title,'primary'):'')+
       (last.written?p('Твой ответ · '+last.written):'')+
       (last.wordQuiz?.answers.length===3?p('Выражения · '+quizScore(last.wordQuiz)+' из 3'):'')+
       (last.note?'<div class="note">'+e(last.note)+'</div>':'')+
@@ -536,6 +554,11 @@ export function freePractice({state,guide,data,tasks,catalog,save,escape:e,table
       return packs.library(last.kind,u?topicFor(u,u.phrases||expressions[+lessonId(last)]):last.title,true)
     }
     switch(action){
+      case 'dockerNext':return begin(docker[1])
+      case 'docker':
+        enter();leave();entries=docker
+        return show(heading('Docker · 2 задания')+p('Пиши команды здесь. Запускать Docker на компьютере не нужно.')+
+          entries.map((x,i)=>button('pick',(i+1)+'. '+x.title,'wide',i)).join('')+picker())
       case 'menu':return menu()
       case 'exit':return exit()
       case 'area':return choose(value)

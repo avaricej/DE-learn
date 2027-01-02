@@ -1,3 +1,5 @@
+import {mountWritten} from './write-ui.mjs?v=1'
+import {recallTask} from './written.mjs?v=1'
 import {plus} from './engine.mjs?v=3'
 
 // Only a reviewed summary is imported. The original chat never enters progress.
@@ -174,35 +176,20 @@ export function drawReviews(host,ws,date,save,e,expanded=false){
   const current=due[0]
   const label=current?'Мои вопросы с мока · на сегодня '+due.length:
     'Мои вопросы с мока · следующий повтор '+dateLabel(ordered[0].due)
-  const body=current?
-    '<p class="kicker">'+e(current.subject)+' · ответь вслух</p><p class="mockExample">'+e(current.example)+'</p>'+
-    '<h3 tabindex="-1">'+e(current.question)+'</h3><button class="primary" type="button" data-reveal>Сверить ответ</button>'+
-    '<div data-reply hidden><div class="feedback warm"><b>Что я упустил</b>'+e(current.miss)+'</div>'+
-    (current.scheme?'<div class="mockScheme">'+current.scheme.split('→').map(s=>'<span>'+e(s.trim())+'</span>').join('<i aria-hidden="true">→</i>')+'</div>':'')+
-    '<div class="feedback good"><b>Как ответить на собеседовании</b>'+e(current.answer)+
-    (current.source?'<p><a href="'+e(current.source)+'" target="_blank" rel="noopener noreferrer">Источник ↗</a></p>':'')+'</div>'+
-    '<div class="mockGrades"><button data-grade="again">Повторить завтра</button>'+
-    '<button class="primary" data-grade="ok">Ответил сам · через '+['3 дня','7 дней','14 дней','30 дней'][Math.min(current.level,3)]+'</button></div></div>':
+  const body=current?'<p class="kicker">'+e(current.subject)+'</p><h3>'+e(current.question)+'</h3><div data-mock-write></div>':
     '<p tabindex="-1">На сегодня всё. Ближайший вопрос — '+e(ordered[0].question)+'</p>'
   host.innerHTML='<details class="mockRepeats"'+(expanded?' open':'')+'><summary>'+e(label)+'</summary>'+
     '<div class="mockBody">'+body+'<details class="help"><summary>Расписание · '+ordered.length+'</summary><ol>'+
     ordered.map(c=>'<li><b>'+(c.due<=date?'Сегодня':e(dateLabel(c.due)))+'</b> · '+e(c.question)+'</li>').join('')+
     '</ol></details></div></details>'
-  const reveal=host.querySelector('[data-reveal]')
-  if(!reveal)return
-  reveal.onclick=()=>{
-    reveal.hidden=true
-    const answer=host.querySelector('[data-reply]')
-    answer.hidden=false
-    answer.tabIndex=-1
-    answer.focus({preventScroll:true})
-    answer.scrollIntoView({block:'nearest'})
-  }
-  for(const b of host.querySelectorAll('[data-grade]'))b.onclick=()=>{
-    if(!reveal.hidden||!rateReview(current,date,b.dataset.grade==='ok'))return
-    save()
-    drawReviews(host,ws,date,save,e,true)
-    host.querySelector('[tabindex="-1"]')?.focus({preventScroll:true})
-    host.scrollIntoView({block:'nearest'})
-  }
+  if(!current)return
+  if(current.writing?.result?.ok)delete current.writing
+  const w=current.writing??={}
+  mountWritten(host.querySelector('[data-mock-write]'),recallTask(current),w,{save,
+    grade(result){if(result.ok)rateReview(current,date,w.tries===1&&!w.hint)},
+    nextLabel:due.length>1?'Следующий вопрос':'К расписанию',
+    after:()=>'<p>Следующий повтор · '+e(dateLabel(current.due))+'</p>'+
+      (current.scheme?'<p>'+e(current.scheme)+'</p>':'')+
+      (current.source?'<a href="'+e(current.source)+'" target="_blank" rel="noopener noreferrer">Источник ↗</a>':''),
+    next(){drawReviews(host,ws,date,save,e,true);host.scrollIntoView({block:'nearest'})}})
 }

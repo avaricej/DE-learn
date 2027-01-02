@@ -95,12 +95,13 @@ export function autoBegin(cards,state,date) {
   begin(state,next,date)
   return true
 }
-export function assess(state,date,value){
+export function assess(state,date,value,checked){
   const course=state.course, task=course.active
   if(task?.step!=='question')return false
   const c=task.card, quiz=hasQuiz(c), id=key(c)
-  if(quiz?(!Number.isInteger(value)||value<0||value>2):typeof value!=='boolean')return false
-  const correct=quiz?value===c.today.correct:value
+  const written=quiz&&typeof checked==='boolean'
+  if(!written&&(quiz?(!Number.isInteger(value)||value<0||value>2):typeof value!=='boolean'))return false
+  const correct=written?checked:quiz?value===c.today.correct:value
   const mark=correct?(task.hint?1:2):0
   const first=course.history[id]?.attempt!==date
   if(first){

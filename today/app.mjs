@@ -1,12 +1,14 @@
+import {mountWritten,markText} from './write-ui.mjs?v=1'
+import {describe,dockerTask} from './written.mjs?v=1'
 import '../cluster-orders.mjs?v=1'
 import {readCalendar,parseCalendar,applyCalendar} from '../calendar/preferences.mjs?v=1'
 import {walkHTML} from '../walk.mjs?v=1'
-import {createGuide} from './guide.mjs?v=sql1-cn1'
-import {freePractice} from './free.mjs?v=sql1-cn1'
+import {createGuide} from './guide.mjs?v=write1'
+import {freePractice} from './free.mjs?v=write1'
 import {validPractice} from './practice.mjs?v=3-cn1'
 import {coursePrompt,helpPrompt,validWorkspace} from './day.mjs?v=speak1-cn1'
-import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf} from './engine.mjs?v=3'
-import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=3'
+import {localDate,plus,bank,blank,prepare,record,tally,currentTask,graded,proceed,orderOf,recordChecked} from './engine.mjs?v=write1'
+import {catalog,hasQuiz,historyFor,fresh,recommend,begin,assess,validCourse} from './course.mjs?v=write1'
 
 const $=id=>document.getElementById(id)
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -305,6 +307,19 @@ function showTask() {
   const q=currentTask(state,tasks), a=graded(state)
   const run=state.current
   const type=run.pos<2?'Повторение':q.parts?'Сборка решения':run.pos===2?'Короткий разбор':'Задача'
+  // Already answered legacy steps retain their original rendering and score.
+  if(run.writing||(!a&&run.draft==null)){
+    const w=run.writing??={hint:run.hint}
+    const t=describe(q), end=run.pos===run.ids.length-1
+    $('stage').innerHTML='<p class="kicker">Шаг '+(run.pos+1)+' из '+run.ids.length+' · '+(q.parts?'Практика':type)+'</p><h2>'+escape(t.title)+'</h2><div data-written></div>'
+    mountWritten($('stage').querySelector('[data-written]'),q,w,{table,diagram,snapshot,save,round:state.sessions,graded:true,
+      hinted(){run.hint=true},score:()=>markText(graded(state)),allowSkip:true,skipLabel:'Оставить на повторение и идти дальше',
+      grade(result){
+        if(recordChecked(state,q,localDate(),result.value??w.values.join('\n'),result.ok)){statusPanel();showHistory()}
+      },nextLabel:end?'Посмотреть итог':'Дальше',after:()=>support(q),
+      next(){if(proceed(state,localDate())){save();render(true)}}})
+    return
+  }
   const ui=q.parts?arrange(q,a):q.options?choice(q,a):numeric(q,a)
   $('stage').innerHTML='<p class="kicker">Шаг '+(run.pos+1)+' из '+run.ids.length+' · '+type+'</p>'+
     '<h2>'+escape(q.title)+'</h2><p class="context">'+escape(q.context)+'</p>'+
@@ -348,7 +363,7 @@ function showEnd(){
     '<div class="result"><b>'+(s.total?fmt(s.score)+' из 10 за сегодня':'Занятие завершено')+'</b>'+
     (s.total?'Самостоятельно — '+s.solo+' · С подсказкой — '+s.help+' · Ошибок — '+s.miss:'Ответы за прошлые дни хранятся в истории.')+'</div>'+
     (revisit.length?'<details class="help"><summary>Повторим позже · '+revisit.length+'</summary>'+
-      revisit.map(id=>{const q=tasks.get(id); return '<p><b>'+escape(q.title)+'</b></p><p>'+escape(q.explain)+'</p>'}).join('')+'</details>':'')+
+      revisit.map(id=>{const q=tasks.get(id); return '<p><b>'+escape(q.title)+'</b></p><p>'+escape(dockerTask(q)?.explain||q.explain)+'</p>'}).join('')+'</details>':'')+
     '<p>Следующая практика — «'+escape(next.title)+'».</p>'+
     primary('toPlan','Дальше по плану')+
     '<button class="tip" id="extra">Ещё пять заданий</button>'
@@ -390,7 +405,8 @@ function preparePrompt(){
   const active=lesson()
   const q=active?.card||(guide.block?.kind==='quiz'&&!state.current.finished?currentTask(state,tasks):
     ['pc','sql','python'].includes(guide.block?.kind)?guide.exercise:null)
-  const help=helpPrompt(q,q?.parts?orderOf(q,state.sessions).map(i=>q.parts[i]):[])
+  const docker=q&&dockerTask(q)
+  const help=helpPrompt(docker?{...docker,question:docker.question+' '+docker.labels.join(' ')}:q,!docker&&q?.parts?orderOf(q,state.sessions).map(i=>q.parts[i]):[])
   const topic=$('mentorTopic')
   $('prompt').placeholder=topic?'Сначала впиши тему в блоке «Курс ментора».':''
   const choose=isNext=>{
@@ -438,8 +454,9 @@ $('copy').onclick=()=>copyPrompt($('copied'))
 
 const fold=(name,content)=>content?'<details class="help"><summary>'+escape(name)+'</summary>'+content+'</details>':''
 const paragraph=s=>s?'<p>'+escape(s)+'</p>':''
-function diagram(c){
-  const v=c.visual
+function diagram(c,phase='lesson'){
+  if(phase==='question')return ''
+  const v=phase==='answer'&&c.today?.visual?c.today.visual:c.visual
   if(v?.kind==='pg-order-positions')return '<cluster-orders></cluster-orders>'+(v.walk?walkHTML(v):'')
   if(v?.walk)return walkHTML(v)
   if(!Array.isArray(v?.lanes))return ''
@@ -480,6 +497,17 @@ function showLesson(){
   if(a.step==='read'){
     show(theory(explanation)+primary('toQuestion','Проверить себя'))
     $('toQuestion').onclick=()=>{a.step='question';save();render(true)}
+    return
+  }
+  if(quiz&&(a.writing||a.step==='question')){
+    const w=a.writing??={hint:a.hint}
+    show('<div data-written></div><button class="tip" id="reread">Вернуться к разбору</button>')
+    $('reread').hidden=a.step==='result'
+    $('reread').onclick=()=>{a.step='read';save();render(true)}
+    mountWritten($('stage').querySelector('[data-written]'),c,w,{table,diagram,snapshot,save,round:state.sessions,graded:historyFor(state,c)?.attempt!==localDate(),
+      hinted(){a.hint=true},score:()=>markText(a),allowSkip:true,skipLabel:'Оставить на повторение и идти дальше',
+      grade(result){if(assess(state,localDate(),result.value??w.values.join('\n'),result.ok)){$('reread').hidden=true;statusPanel();showHistory()}},
+      nextLabel:'Дальше по плану',next:()=>guide.lessonDone(),after:()=>studyNotes(explanation)})
     return
   }
   const question='<h3>'+escape(c.question)+'</h3>'

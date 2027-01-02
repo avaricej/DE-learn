@@ -1,0 +1,27 @@
+.writeBox{overflow-wrap:anywhere;margin:12px 0}
+.writeBox form{margin:16px 0 0}
+.writeBox label{display:block;color:var(--dim);font-weight:600;font-size:15px;margin-top:12px}
+.writeBox input,.writeBox textarea{display:block;width:100%;font:400 16px/1.45 Consolas,monospace;margin-top:6px}
+.writeBox input{padding:11px 12px}
+.writeBox :is(.wide,.tip){width:100%;margin-block:6px;white-space:normal;overflow-wrap:anywhere}
+.writeBox .writeList button{text-align:left;font-weight:500}
+.writeBox .note{margin:12px 0}
+.writeBox .footline{font-size:14px;margin:10px 0}
+.writeBox .feedback p,.writeSubmitted p,.writeGap{white-space:pre-wrap}
+.writeBox .feedback small{display:block;font-size:14px;font-weight:600}
+.writeSubmitted{font-size:15px;margin:9px 0}
+.writeSubmitted p{margin:3px 0}
+.writeMiss{padding-left:9px;border-left:3px solid #ad6209;font-weight:650}
+.writeBox [data-write-notice]:not(:empty){margin:12px 0;padding:12px;border-radius:10px;background:var(--warm)}
+.writeBox .writeGap{padding:14px;background:#edf4fc;border-radius:12px}
+.writeBox [data-write-feedback]:focus{outline:none}
+.dockerMap{font-size:14px;margin:16px 0}
+.dockerMap div{display:grid;grid-template-columns:1fr minmax(20%,auto) 1fr;gap:6px;align-items:stretch;margin:5px 0 12px}
+.dockerMap :is(i,span){display:flex;align-items:center;justify-content:center;text-align:center;font-style:normal}
+.dockerMap span{border:1px solid #cedfe9;border-radius:10px;padding:12px 6px;background:#ebf4fc;font-weight:600}
+.dockerMap span:last-child{background:var(--mint);border-color:#b7decf}
+.dockerMap div:last-child span:first-child{background:var(--wash);border-color:var(--border)}
+.dockerMap i{color:var(--dim);font-size:13px}
+[data-repair] .writeBox{margin-top:0}
+#stage:has([data-repair])>.footline{margin-bottom:8px}
+@media(max-width:450px){.dockerMap div{grid-template-columns:1fr 22% 1fr}.dockerMap span{padding:8px 4px}.writeBox input{padding:10px 8px}}
